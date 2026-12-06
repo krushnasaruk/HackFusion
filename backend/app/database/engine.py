@@ -121,11 +121,13 @@ class DatabaseManager:
             self._settings.database_url.get_secret_value(),
             ssl_mode=self._settings.database_ssl_mode,
             connect_timeout=self._settings.database_connect_timeout,
+            require_tls=self._settings.is_production,
         )
         self._engine = create_async_engine(
             dsn,
             pool_size=self._settings.database_pool_size,
             max_overflow=self._settings.database_max_overflow,
+            pool_timeout=self._settings.database_connect_timeout,
             pool_pre_ping=True,
             pool_recycle=1800,
             connect_args=connect_args,

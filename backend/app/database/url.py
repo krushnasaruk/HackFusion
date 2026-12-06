@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ssl
 from typing import Any
 
 from sqlalchemy.engine.url import make_url
@@ -20,6 +21,16 @@ _SUPPORTED_PG_SCHEMES = frozenset(
 _SUPPORTED_SSL_MODES = frozenset(
     {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
 )
+SECURE_DATABASE_SSL_MODES = frozenset({"require", "verify-ca", "verify-full"})
+
+
+def _build_verified_ssl_context(*, check_hostname: bool) -> ssl.SSLContext:
+    """Build strict TLS 1.2+ SSLContext for verify-ca / verify-full asyncpg connections."""
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.check_hostname = check_hostname
+    context.verify_mode = ssl.CERT_REQUIRED
+    return context
 
 
 def build_asyncpg_engine_config(
@@ -27,6 +38,7 @@ def build_asyncpg_engine_config(
     *,
     ssl_mode: str | None = None,
     connect_timeout: float = 10.0,
+    require_tls: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Normalize any PostgreSQL URL to postgresql+asyncpg and extract connect_args."""
     cleaned = raw_url.strip()
@@ -38,11 +50,12 @@ def build_asyncpg_engine_config(
 
     try:
         parsed = make_url(cleaned)
-    except Exception as exc:
+    except Exception:
+        # Suppress exception chaining so raw credentials in malformed URLs never leak in tracebacks.
         raise ValidationAppError(
             "Database URL format is invalid.",
             code="invalid_database_url",
-        ) from exc
+        ) from None
 
     if parsed.drivername not in _SUPPORTED_PG_SCHEMES:
         raise ValidationAppError(
@@ -70,7 +83,21 @@ def build_asyncpg_engine_config(
                 "Unsupported PostgreSQL SSL mode.",
                 code="invalid_database_ssl_mode",
             )
-        connect_args["ssl"] = False if resolved_ssl == "disable" else resolved_ssl
+        if resolved_ssl == "disable":
+            connect_args["ssl"] = False
+        elif resolved_ssl == "verify-ca":
+            connect_args["ssl"] = _build_verified_ssl_context(check_hostname=False)
+        elif resolved_ssl == "verify-full":
+            connect_args["ssl"] = _build_verified_ssl_context(check_hostname=True)
+        else:
+            connect_args["ssl"] = resolved_ssl
+
+    if require_tls and resolved_ssl not in SECURE_DATABASE_SSL_MODES:
+        raise ValidationAppError(
+            "Production PostgreSQL connections require SSL mode "
+            "require, verify-ca, or verify-full.",
+            code="insecure_database_tls",
+        )
 
     normalized = parsed.set(drivername="postgresql+asyncpg", query=query)
     return normalized.render_as_string(hide_password=False), connect_args

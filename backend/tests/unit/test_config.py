@@ -105,5 +105,6 @@ def test_production_safety_rejects_debug_and_wildcard_cors() -> None:
         environment=Environment.PRODUCTION,
         debug=False,
         cors_allowed_origins=["https://grievance.example.edu"],
+        database_ssl_mode="require",
     )
     assert prod_settings.is_production is True

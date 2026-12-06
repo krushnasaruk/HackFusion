@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ssl
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -61,6 +63,7 @@ def test_persistence_backend_resolution_and_production_safety() -> None:
         environment=Environment.PRODUCTION,
         debug=False,
         cors_allowed_origins=["https://portal.example.edu"],
+        database_ssl_mode="require",
     )
     assert prod.resolved_persistence_backend == "postgres"
 
@@ -100,3 +103,61 @@ async def test_postgres_mode_without_url_fails_closed_never_falls_back_to_memory
                 confirmed_by_submitter=True,
             )
         )
+
+
+@pytest.mark.parametrize("bad_mode", [None, "disable", "allow", "prefer"])
+def test_production_rejects_missing_or_insecure_database_ssl_mode(bad_mode: str | None) -> None:
+    with pytest.raises(ValidationError, match="DATABASE_SSL_MODE"):
+        Settings(
+            _env_file=None,
+            environment=Environment.PRODUCTION,
+            debug=False,
+            cors_allowed_origins=["https://portal.example.edu"],
+            database_ssl_mode=bad_mode,  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.parametrize("good_mode", ["require", "verify-ca", "verify-full"])
+def test_production_accepts_secure_database_ssl_modes(good_mode: str) -> None:
+    prod = Settings(
+        _env_file=None,
+        environment=Environment.PRODUCTION,
+        debug=False,
+        cors_allowed_origins=["https://portal.example.edu"],
+        database_ssl_mode=good_mode,  # type: ignore[arg-type]
+    )
+    assert prod.database_ssl_mode == good_mode
+
+
+def test_build_asyncpg_engine_config_ssl_context_and_fail_closed_and_no_chaining() -> None:
+    _, args_ca = build_asyncpg_engine_config(
+        "postgresql://user:pw@db.example.com:5432/postgres",
+        ssl_mode="verify-ca",
+        require_tls=True,
+    )
+    ctx_ca = args_ca["ssl"]
+    assert isinstance(ctx_ca, ssl.SSLContext)
+    assert ctx_ca.verify_mode == ssl.CERT_REQUIRED
+    assert ctx_ca.check_hostname is False
+
+    _, args_full = build_asyncpg_engine_config(
+        "postgresql://user:pw@db.example.com:5432/postgres",
+        ssl_mode="verify-full",
+        require_tls=True,
+    )
+    ctx_full = args_full["ssl"]
+    assert isinstance(ctx_full, ssl.SSLContext)
+    assert ctx_full.verify_mode == ssl.CERT_REQUIRED
+    assert ctx_full.check_hostname is True
+
+    with pytest.raises(ValidationAppError, match="require, verify-ca, or verify-full") as exc_tls:
+        build_asyncpg_engine_config(
+            "postgresql://user:pw@db.example.com:5432/postgres?sslmode=disable",
+            require_tls=True,
+        )
+    assert exc_tls.value.code == "insecure_database_tls"
+
+    with pytest.raises(ValidationAppError, match="invalid") as exc_parse:
+        build_asyncpg_engine_config("not a :// valid url with secret_pw_123")
+    assert exc_parse.value.__cause__ is None
+    assert "secret_pw_123" not in str(exc_parse.value)

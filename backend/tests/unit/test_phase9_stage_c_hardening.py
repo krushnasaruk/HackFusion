@@ -399,6 +399,7 @@ async def test_c2_c3_c5_department_scoping_ops_incidents_headers_and_ws() -> Non
             environment=Environment.PRODUCTION,
             debug=False,
             persistence_backend="postgres",
+            database_ssl_mode="require",
             policy_default_human_review=True,
             rate_limit_enabled=True,
             cors_allowed_origins=["https://hackfusion.example"],
@@ -604,11 +605,31 @@ async def test_c4_closed_complaint_rejects_notes_escalation_and_invalid_transiti
         new_status=ComplaintStatus.UNDER_REVIEW,
         reason="Investigating",
     )
+    # Direct RESOLVED/CLOSED without citizen confirmation must be rejected
+    with pytest.raises(ConflictError):
+        await wf.change_status(
+            admin,
+            complaint_id=c.complaint_id,
+            new_status=ComplaintStatus.RESOLVED,
+            reason="Direct bypass attempt",
+        )
+    await wf.propose_resolution(
+        admin,
+        complaint_id=c.complaint_id,
+        resolution_summary="Dining hall fan replaced.",
+    )
+    citizen = ActorContext(
+        actor_id="STU-CIT-1",
+        role=Role.STUDENT,
+        channel="web",
+        channel_user_ref="web-1",
+    )
+    await wf.citizen_confirm_resolution(citizen, complaint_id=c.complaint_id)
     await wf.change_status(
         admin,
         complaint_id=c.complaint_id,
         new_status=ComplaintStatus.RESOLVED,
-        reason="Fixed",
+        reason="Supervisor/Admin sign-off after citizen confirmation",
     )
     with pytest.raises(ConflictError):
         await wf.change_status(

@@ -97,11 +97,11 @@ def _is_sensitive_or_review_protected(
 ) -> tuple[bool, bool, bool]:
     if not decisions:
         return False, True, False
-    latest = decisions[0]
+    # Monotonic across all recorded decisions: a later evaluation cannot downgrade sensitivity.
     return (
-        bool(latest.sensitive),
-        bool(latest.requires_human_review),
-        bool(latest.identity_hiding_required),
+        any(bool(d.sensitive) for d in decisions),
+        any(bool(d.requires_human_review) for d in decisions),
+        any(bool(d.identity_hiding_required) for d in decisions),
     )
 
 
@@ -109,6 +109,20 @@ def _decision_department_code(decision: PolicyDecision | None) -> str | None:
     if decision is None or decision.selected_department is None:
         return None
     return decision.selected_department.department_code.strip().lower()
+
+
+def _has_valid_citizen_confirmation(record: ComplaintRecord) -> bool:
+    """Return True only when the latest proposed resolution was confirmed and not disputed."""
+    if record.status == ComplaintStatus.REOPENED:
+        return False
+    if record.resolution_proposed_at is None or record.citizen_resolution_confirmed_at is None:
+        return False
+    if record.citizen_resolution_confirmed_at < record.resolution_proposed_at:
+        return False
+    return not (
+        record.last_disputed_at is not None
+        and record.citizen_resolution_confirmed_at < record.last_disputed_at
+    )
 
 
 class ComplaintWorkflowService:
@@ -195,7 +209,7 @@ class ComplaintWorkflowService:
             if record.assigned_department_code
             else None
         )
-        policy_dept = _decision_department_code(decisions[0]) if decisions else None
+        policy_dept = _decision_department_code(decisions[-1]) if decisions else None
         effective_dept = assigned_dept or policy_dept
         if effective_dept is None or effective_dept != caller_dept:
             raise AuthorizationError(
@@ -214,7 +228,7 @@ class ComplaintWorkflowService:
         if record is None:
             raise NotFoundError(f"Complaint '{cleaned}' was not found.")
         decs = (
-            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=1)
+            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10_000)
             if self._policy_repo is not None
             else ()
         )
@@ -249,7 +263,9 @@ class ComplaintWorkflowService:
             for rec in all_records:
                 decisions_by_cid[
                     rec.complaint_id
-                ] = await self._policy_repo.list_decisions_for_complaint(rec.complaint_id, limit=1)
+                ] = await self._policy_repo.list_decisions_for_complaint(
+                    rec.complaint_id, limit=10_000
+                )
         if scoped_dept is not None:
             records = tuple(
                 rec
@@ -258,7 +274,7 @@ class ComplaintWorkflowService:
                     (
                         rec.assigned_department_code
                         or (
-                            _decision_department_code(decisions_by_cid[rec.complaint_id][0])
+                            _decision_department_code(decisions_by_cid[rec.complaint_id][-1])
                             if decisions_by_cid.get(rec.complaint_id)
                             else None
                         )
@@ -423,7 +439,9 @@ class ComplaintWorkflowService:
                 continue
 
             decs: tuple[PolicyDecision, ...] = (
-                await self._policy_repo.list_decisions_for_complaint(rec.complaint_id, limit=1)
+                await self._policy_repo.list_decisions_for_complaint(
+                    rec.complaint_id, limit=10_000
+                )
                 if self._policy_repo is not None
                 else ()
             )
@@ -432,7 +450,7 @@ class ComplaintWorkflowService:
                 continue
 
             assigned_dept = rec.assigned_department_code or (
-                _decision_department_code(decs[0]) if decs else None
+                _decision_department_code(decs[-1]) if decs else None
             )
             if required_dept is not None and (
                 not assigned_dept or assigned_dept.lower() != required_dept
@@ -507,7 +525,7 @@ class ComplaintWorkflowService:
             raise NotFoundError(f"Complaint '{cleaned}' was not found.")
 
         decs = (
-            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10)
+            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10_000)
             if self._policy_repo is not None
             else ()
         )
@@ -591,7 +609,7 @@ class ComplaintWorkflowService:
         if record is None:
             raise NotFoundError(f"Complaint '{cleaned}' was not found.")
         decs = (
-            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=1)
+            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10_000)
             if self._policy_repo is not None
             else ()
         )
@@ -688,7 +706,7 @@ class ComplaintWorkflowService:
         if record is None:
             raise NotFoundError(f"Complaint '{cleaned}' was not found.")
         decs = (
-            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=1)
+            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10_000)
             if self._policy_repo is not None
             else ()
         )
@@ -698,8 +716,6 @@ class ComplaintWorkflowService:
                 ComplaintStatus.UNDER_REVIEW,
                 ComplaintStatus.CLARIFICATION_REQUESTED,
                 ComplaintStatus.RESOLUTION_PROPOSED,
-                ComplaintStatus.RESOLVED,
-                ComplaintStatus.CLOSED,
             },
             ComplaintStatus.UNDER_REVIEW: {
                 ComplaintStatus.UNDER_REVIEW,
@@ -712,15 +728,11 @@ class ComplaintWorkflowService:
                 ComplaintStatus.UNDER_REVIEW,
                 ComplaintStatus.CLARIFICATION_REQUESTED,
                 ComplaintStatus.RESOLUTION_PROPOSED,
-                ComplaintStatus.RESOLVED,
-                ComplaintStatus.CLOSED,
             },
             ComplaintStatus.RESOLUTION_PROPOSED: {
                 ComplaintStatus.UNDER_REVIEW,
                 ComplaintStatus.CLARIFICATION_REQUESTED,
                 ComplaintStatus.RESOLUTION_PROPOSED,
-                ComplaintStatus.RESOLVED,
-                ComplaintStatus.CLOSED,
             },
             ComplaintStatus.RESOLVED: {
                 ComplaintStatus.RESOLVED,
@@ -731,8 +743,6 @@ class ComplaintWorkflowService:
                 ComplaintStatus.UNDER_REVIEW,
                 ComplaintStatus.CLARIFICATION_REQUESTED,
                 ComplaintStatus.RESOLUTION_PROPOSED,
-                ComplaintStatus.RESOLVED,
-                ComplaintStatus.CLOSED,
                 ComplaintStatus.REOPENED,
             },
             ComplaintStatus.CLOSED: {ComplaintStatus.REOPENED},
@@ -742,16 +752,6 @@ class ComplaintWorkflowService:
                 "Closed complaints cannot be modified; reopen the grievance explicitly.",
                 code="invalid_status_transition",
             )
-        if new_status not in allowed_transitions.get(record.status, set()):
-            raise ConflictError(
-                f"Cannot transition complaint from '{record.status.value}' "
-                f"to '{new_status.value}'.",
-                code="invalid_status_transition",
-            )
-        effective_dept = record.assigned_department_code or (
-            _decision_department_code(decs[0]) if decs else None
-        )
-
         is_sensitive, req_human, _ = _is_sensitive_or_review_protected(decs)
         if (
             new_status in {ComplaintStatus.RESOLVED, ComplaintStatus.CLOSED}
@@ -762,6 +762,24 @@ class ComplaintWorkflowService:
                 "Sensitive or mandatory human-review complaints require Supervisor or Admin "
                 "sign-off to resolve or close."
             )
+        if (
+            new_status in {ComplaintStatus.RESOLVED, ComplaintStatus.CLOSED}
+            and not _has_valid_citizen_confirmation(record)
+        ):
+            raise ConflictError(
+                "Complaints cannot be resolved or closed without prior citizen resolution "
+                "confirmation.",
+                code="citizen_confirmation_required",
+            )
+        if new_status not in allowed_transitions.get(record.status, set()):
+            raise ConflictError(
+                f"Cannot transition complaint from '{record.status.value}' "
+                f"to '{new_status.value}'.",
+                code="invalid_status_transition",
+            )
+        effective_dept = record.assigned_department_code or (
+            _decision_department_code(decs[0]) if decs else None
+        )
 
         now = self._clock.now_utc()
         async with self._tx.transaction():
@@ -829,7 +847,7 @@ class ComplaintWorkflowService:
         if record is None:
             raise NotFoundError(f"Complaint '{cleaned}' was not found.")
         decs = (
-            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=1)
+            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10_000)
             if self._policy_repo is not None
             else ()
         )
@@ -882,7 +900,7 @@ class ComplaintWorkflowService:
         if record is None:
             raise NotFoundError(f"Complaint '{cleaned}' was not found.")
         decs = (
-            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=1)
+            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10_000)
             if self._policy_repo is not None
             else ()
         )
@@ -1005,7 +1023,9 @@ class ComplaintWorkflowService:
 
         effective_dept = updated.assigned_department_code
         if effective_dept is None and self._policy_repo is not None:
-            clar_decs = await self._policy_repo.list_decisions_for_complaint(cleaned, limit=1)
+            clar_decs = await self._policy_repo.list_decisions_for_complaint(
+                cleaned, limit=10_000
+            )
             effective_dept = _decision_department_code(clar_decs[0]) if clar_decs else None
 
         if self._notifications is not None:
@@ -1050,7 +1070,7 @@ class ComplaintWorkflowService:
         if record is None:
             raise NotFoundError(f"Complaint '{cleaned}' was not found.")
         decs = (
-            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=1)
+            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10_000)
             if self._policy_repo is not None
             else ()
         )
@@ -1142,7 +1162,7 @@ class ComplaintWorkflowService:
             )
 
         decs = (
-            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=1)
+            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10_000)
             if self._policy_repo is not None
             else ()
         )
@@ -1331,7 +1351,7 @@ class ComplaintWorkflowService:
         if record is None:
             raise NotFoundError(f"Complaint '{cleaned}' was not found.")
         decs = (
-            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=1)
+            await self._policy_repo.list_decisions_for_complaint(cleaned, limit=10_000)
             if self._policy_repo is not None
             else ()
         )

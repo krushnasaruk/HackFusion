@@ -556,6 +556,7 @@ def test_policy_endpoints_fail_closed_during_db_outage() -> None:
         debug=False,
         cors_allowed_origins=["https://portal.example.edu"],
         database_url=SecretStr(secret_dsn),
+        database_ssl_mode="require",
         database_connect_timeout=1.0,
     )
     container = build_default_container(settings)

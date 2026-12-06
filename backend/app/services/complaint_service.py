@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from app.core.config import Settings
-from app.core.errors import AuthorizationError, NotFoundError, ValidationAppError
+from app.core.errors import AuthorizationError, ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import APP_LOGGER_NAME
 from app.core.security import mask_identifier
 from app.database.engine import NoOpTransactionManager, TransactionManager
@@ -31,6 +31,7 @@ from app.models.enums import (
     Role,
 )
 from app.models.ids import generate_complaint_id, parse_complaint_id
+from app.models.observability import TelemetryEventRecord
 from app.policy.models import PolicyEvaluationInput
 from app.schemas.complaint import ComplaintCreateRequest
 from app.services.policy_service import PolicyService
@@ -38,6 +39,7 @@ from app.services.policy_service import PolicyService
 if TYPE_CHECKING:
     from app.notifications.service import UnifiedNotificationService
     from app.realtime.broker import RealtimeEventBroker
+    from app.services.observability_service import ObservabilityService
 
 _service_logger = logging.getLogger(f"{APP_LOGGER_NAME}.complaints")
 
@@ -70,6 +72,7 @@ class ComplaintService:
         policy_service: PolicyService | None = None,
         notification_service: UnifiedNotificationService | None = None,
         realtime_broker: RealtimeEventBroker | None = None,
+        observability_service: ObservabilityService | None = None,
     ) -> None:
         self._repository = repository
         self._audit_sink = audit_sink
@@ -90,6 +93,7 @@ class ComplaintService:
         self._policy_service = policy_service
         self._notification_service = notification_service
         self._realtime_broker = realtime_broker
+        self._observability = observability_service
 
     def get_categories(self) -> tuple[CategoryOption, ...]:
         """Return configured fallback categories synchronously."""
@@ -442,6 +446,87 @@ class ComplaintService:
                     idempotency_prefix=f"reg:{persisted.complaint_id}",
                     request_id=request_id,
                 )
+            if self._observability is not None:
+                try:
+                    exec_id = f"cmp-{persisted.complaint_id}"
+                    spans = [
+                        TelemetryEventRecord(
+                            execution_id=exec_id,
+                            correlation_id=request_id,
+                            complaint_id=persisted.complaint_id,
+                            span_id=f"{exec_id}:intake",
+                            component_id="unified_intake",
+                            component_type="intake",
+                            event_type="complaint_intake",
+                            status="completed",
+                            provider_name="internal",
+                            input_summary={"channel": persisted.originating_channel.value},
+                            output_summary={"category_code": persisted.category_code},
+                            started_at=now,
+                            completed_at=now,
+                            created_at=now,
+                        ),
+                        TelemetryEventRecord(
+                            execution_id=exec_id,
+                            correlation_id=request_id,
+                            complaint_id=persisted.complaint_id,
+                            span_id=f"{exec_id}:policy",
+                            component_id="deterministic_policy_engine",
+                            component_type="policy_engine",
+                            event_type="policy_evaluated",
+                            status="completed",
+                            provider_name="internal",
+                            model_name=self._settings.policy_version,
+                            output_summary={
+                                "requires_human_review": (
+                                    persisted.status.value == "awaiting_review"
+                                ),
+                                "selected_department": policy_dept,
+                            },
+                            started_at=now,
+                            completed_at=now,
+                            created_at=now,
+                        ),
+                        TelemetryEventRecord(
+                            execution_id=exec_id,
+                            correlation_id=request_id,
+                            complaint_id=persisted.complaint_id,
+                            span_id=f"{exec_id}:complaint",
+                            component_id="complaint_service",
+                            component_type="backend_service",
+                            event_type="complaint_persisted",
+                            status="completed",
+                            provider_name="internal",
+                            output_summary={"status": persisted.status.value},
+                            started_at=now,
+                            completed_at=now,
+                            created_at=now,
+                        ),
+                    ]
+                    if self._notification_service is not None:
+                        spans.append(
+                            TelemetryEventRecord(
+                                execution_id=exec_id,
+                                correlation_id=request_id,
+                                complaint_id=persisted.complaint_id,
+                                span_id=f"{exec_id}:notify",
+                                component_id="notification_service",
+                                component_type="notification",
+                                event_type="notification_dispatched",
+                                status="completed",
+                                provider_name="internal",
+                                output_summary={"channel": persisted.originating_channel.value},
+                                started_at=now,
+                                completed_at=now,
+                                created_at=now,
+                            )
+                        )
+                    await self._observability.record_spans(spans)
+                except Exception as exc:
+                    _service_logger.warning(
+                        "Complaint observability span persistence skipped safely",
+                        extra={"context": {"error_type": type(exc).__name__}},
+                    )
         return persisted
 
     async def list_for_channel_user(
@@ -506,6 +591,30 @@ class ComplaintService:
         """Atomically update complaint status and append an immutable audit record."""
         cleaned_id = complaint_id.strip().upper()
         parse_complaint_id(cleaned_id)
+        if new_status in {ComplaintStatus.RESOLVED, ComplaintStatus.CLOSED}:
+            if actor_type != ActorType.SYSTEM:
+                raise AuthorizationError(
+                    "Staff resolution and closure transitions must use ComplaintWorkflowService."
+                )
+            existing = await self._repository.get_by_id(cleaned_id)
+            if existing is None:
+                raise NotFoundError(f"Complaint '{cleaned_id}' was not found.")
+            confirmed_ok = (
+                existing.status != ComplaintStatus.REOPENED
+                and existing.resolution_proposed_at is not None
+                and existing.citizen_resolution_confirmed_at is not None
+                and existing.citizen_resolution_confirmed_at >= existing.resolution_proposed_at
+                and (
+                    existing.last_disputed_at is None
+                    or existing.citizen_resolution_confirmed_at >= existing.last_disputed_at
+                )
+            )
+            if not confirmed_ok:
+                raise ConflictError(
+                    "Complaints cannot be resolved or closed without prior citizen resolution "
+                    "confirmation.",
+                    code="citizen_confirmation_required",
+                )
         now = self._clock.now_utc()
 
         async with self._tx.transaction():

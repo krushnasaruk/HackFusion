@@ -290,7 +290,13 @@ def test_telegram_modules_have_no_import_time_side_effects() -> None:
 def test_polling_entrypoint_exits_safely_when_token_missing() -> None:
     backend_dir = Path(__file__).resolve().parents[2]
     env = os.environ.copy()
-    env["PYTHONPATH"] = f"{backend_dir / '.venv' / 'site-packages'};{backend_dir}"
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(backend_dir / ".venv" / "Lib" / "site-packages"),
+            str(backend_dir / ".venv" / "site-packages"),
+            str(backend_dir),
+        ]
+    )
     env["TELEGRAM_BOT_TOKEN"] = ""
     proc = subprocess.run(
         [sys.executable, "-m", "app.channels.telegram.polling"],
@@ -302,3 +308,47 @@ def test_polling_entrypoint_exits_safely_when_token_missing() -> None:
     )
     assert proc.returncode == 1
     assert "TELEGRAM_BOT_TOKEN is missing" in proc.stderr
+
+
+async def test_expired_callback_ack_does_not_suppress_completion_message() -> None:
+    from telegram.error import BadRequest
+
+    from app.channels.telegram.adapter import PTBBotReplySender
+    from app.channels.telegram.handlers import OutgoingTelegramAction
+
+    sent_messages: list[tuple[int, str]] = []
+
+    class _FakeBot:
+        async def answer_callback_query(
+            self,
+            *,
+            callback_query_id: str,
+            text: str | None = None,
+        ) -> bool:
+            _ = (callback_query_id, text)
+            raise BadRequest("Query is too old and response timeout expired")
+
+        async def send_message(
+            self,
+            *,
+            chat_id: int,
+            text: str,
+            parse_mode: str | None = None,
+            reply_markup: object = None,
+        ) -> None:
+            _ = (parse_mode, reply_markup)
+            sent_messages.append((chat_id, text))
+
+    sender = PTBBotReplySender(_FakeBot())  # type: ignore[arg-type]
+    await sender.send_actions(
+        (
+            OutgoingTelegramAction(
+                chat_id="123456",
+                text="<b>Grievance submitted successfully.</b>",
+                callback_answer_text="Confirmed",
+            ),
+        ),
+        callback_query_id="expired-cb-1",
+    )
+
+    assert sent_messages == [(123456, "<b>Grievance submitted successfully.</b>")]

@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
+        # Retain extra="ignore" so container/Compose/OS variables (e.g. POSTGRES_PASSWORD,
+        # NEXT_PUBLIC_API_BASE_URL) in shared .env files do not break backend startup.
         extra="ignore",
         case_sensitive=False,
         populate_by_name=True,
@@ -43,11 +45,11 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
 
-    # Phase 3: Durable PostgreSQL configuration & pool tuning.
+    # Phase 3: Durable PostgreSQL configuration & Supabase Session Pooler-safe pool bounds.
     persistence_backend: Literal["postgres", "memory"] | None = None
     database_url: SecretStr | None = None
-    database_pool_size: int = Field(default=5, ge=1, le=100)
-    database_max_overflow: int = Field(default=10, ge=0, le=100)
+    database_pool_size: int = Field(default=5, ge=1, le=50)
+    database_max_overflow: int = Field(default=5, ge=0, le=50)
     database_connect_timeout: float = Field(default=10.0, gt=0.0, le=120.0)
     database_ssl_mode: (
         Literal["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] | None
@@ -404,6 +406,15 @@ class Settings(BaseSettings):
                     raise ValueError(
                         "CORS_ALLOWED_ORIGINS entries in production must use https:// origins."
                     )
+            if self.database_ssl_mode is None:
+                raise ValueError(
+                    "DATABASE_SSL_MODE must be explicitly configured in production "
+                    "(require, verify-ca, or verify-full)."
+                )
+            if self.database_ssl_mode not in {"require", "verify-ca", "verify-full"}:
+                raise ValueError(
+                    "DATABASE_SSL_MODE must use require, verify-ca, or verify-full in production."
+                )
         return self
 
     def evaluate_production_readiness(self) -> tuple[str, ...]:
@@ -411,6 +422,10 @@ class Settings(BaseSettings):
         warnings: list[str] = []
         if not self.is_database_configured:
             warnings.append("DATABASE_URL is not configured.")
+        if self.database_ssl_mode not in {"require", "verify-ca", "verify-full"}:
+            warnings.append(
+                "DATABASE_SSL_MODE must be require, verify-ca, or verify-full in production."
+            )
         if (
             self.auth_signing_secret is None
             or not self.auth_signing_secret.get_secret_value().strip()

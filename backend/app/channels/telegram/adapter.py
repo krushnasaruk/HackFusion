@@ -142,13 +142,24 @@ class PTBBotReplySender:
             return
         answered = False
         for action in actions:
-            try:
-                if callback_query_id is not None and not answered:
+            if callback_query_id is not None and not answered:
+                answered = True
+                try:
                     await bot.answer_callback_query(
                         callback_query_id=callback_query_id,
                         text=action.callback_answer_text,
                     )
-                    answered = True
+                except (TelegramError, ValueError, OSError) as exc:
+                    _adapter_logger.warning(
+                        "Telegram callback acknowledgement failed safely",
+                        extra={
+                            "context": {
+                                "chat_id_masked": mask_identifier(str(action.chat_id)),
+                                "error_type": type(exc).__name__,
+                            }
+                        },
+                    )
+            try:
                 await bot.send_message(
                     chat_id=int(action.chat_id),
                     text=action.text,

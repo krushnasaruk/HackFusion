@@ -624,6 +624,7 @@ async def test_postgres_outage_fails_safely_without_leaking_credentials(
         debug=False,
         cors_allowed_origins=["https://portal.example.edu"],
         database_url=SecretStr(secret_dsn),
+        database_ssl_mode="require",
         database_connect_timeout=1.0,
     )
     verifier = StubAuthVerifier({"stu-1": ActorContext(actor_id="stu-1", role=Role.STUDENT)})

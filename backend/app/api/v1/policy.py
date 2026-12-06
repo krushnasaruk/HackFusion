@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, status
 
 from app.api.dependencies import get_policy_service, require_roles
+from app.core.errors import AuthorizationError
 from app.core.logging import request_id_var
 from app.core.security import ActorContext, mask_identifier
 from app.models.enums import ActorType, Role
@@ -35,6 +36,10 @@ async def evaluate_policy(
     policy_service: Annotated[PolicyService, Depends(get_policy_service)],
 ) -> PolicyDecisionResponse:
     """Deterministically evaluate policy rules and record an immutable audit trail."""
+    if payload.complaint_id is not None and actor.role == Role.OFFICER:
+        raise AuthorizationError(
+            "Officers cannot re-evaluate policy decisions for existing complaints."
+        )
     req_id = getattr(request.state, "request_id", None) or request_id_var.get()
     req_actor_type = ActorType.AI_SYSTEM if actor.role == Role.AI_SYSTEM else ActorType.USER
     comp_id = (

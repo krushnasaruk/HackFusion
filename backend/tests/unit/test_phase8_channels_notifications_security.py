@@ -131,6 +131,7 @@ def test_production_config_validation_guards_phase8_settings() -> None:
         cors_allowed_origins=["https://portal.example.edu"],
         auth_signing_secret=SecretStr("super-long-production-signing-secret-32chars"),
         database_url=SecretStr("postgresql+asyncpg://postgres:pw@db.example.com:5432/app"),
+        database_ssl_mode="require",
     )
     assert any(
         "PREDICTION_PINNED_MODEL_CHECKSUM" in w
@@ -143,6 +144,7 @@ def test_production_config_validation_guards_phase8_settings() -> None:
         cors_allowed_origins=["https://portal.example.edu"],
         auth_signing_secret=SecretStr("super-long-production-signing-secret-32chars"),
         database_url=SecretStr("postgresql+asyncpg://postgres:pw@db.example.com:5432/app"),
+        database_ssl_mode="require",
         prediction_pinned_model_checksum="a" * 64,
     )
     assert prod_ready.evaluate_production_readiness() == ()
