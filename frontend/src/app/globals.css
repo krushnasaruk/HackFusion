@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+:root {
+  --surface-canvas: #f1f5f9;
+  --surface-card: #ffffff;
+  --ink-primary: #0f172a;
+  --ink-muted: #475569;
+  --border-subtle: #e2e8f0;
+  --brand-primary: #1e40af;
+}
+
+body {
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
