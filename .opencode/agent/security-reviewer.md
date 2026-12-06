@@ -1,13 +1,18 @@
-﻿---
+---
 description: Read-only security reviewer for HackFusion
 mode: subagent
 permission:
   "*": deny
-  read: allow
+  read:
+    "*": allow
+    "*.env": deny
+    "*.env.*": deny
+    "*.env.example": allow
   glob: allow
   grep: allow
   list: allow
   edit: deny
+  write: deny
   bash: deny
   task: deny
   todowrite: deny

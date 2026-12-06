@@ -1,193 +1,282 @@
 # HackFusion
 
-Autonomous multi-agent AI grievance redressal ecosystem designed around a unified FastAPI backend, PostgreSQL + pgvector persistence (Supabase PostgreSQL compatible), deterministic institutional policy gates, LangGraph orchestration, Langfuse observability, and multi-channel intake (Telegram first, WhatsApp later, and a centralized React/Next.js web dashboard).
+**AI-Powered Institutional Grievance Redressal, Deterministic Policy Governance & Multi-Agent Observatory**
 
-> **Current Stage:** Phase 8 — Multi-Channel Integration, Unified Officer & Citizen Portals, Notifications, Real-Time Updates & Production Readiness (Complete through Phases 1–8).
-> Voice/audio grievance transcription remains a separate future extension beyond text-first channels; external Meta WhatsApp, Telegram, Langfuse Cloud, and managed cloud hosting require deployment-time credentials and environment verification.
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?logo=next.js&logoColor=white)](https://nextjs.org/)
+[![PostgreSQL 16/17 + pgvector](https://img.shields.io/badge/PostgreSQL-17%20%2B%20pgvector-336791?logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
+[![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-1C3C3C)](https://github.com/langchain-ai/langgraph)
 
-## Repository Structure
+> **Core Execution Rule:** **AI recommends → Deterministic policy evaluates → Authorized backend service executes.**
 
-```text
-HackFusion/
-├── .env.example
-├── .gitignore
-├── docker-compose.yml            # Full-stack Postgres+pgvector, Backend API, Worker & Frontend reference
-├── PHASE_1_REPORT.md ... PHASE_8_REPORT.md
-├── README.md
-├── datasets/
-│   ├── DATA_DICTIONARY.md
-│   ├── mock_grievance_history.csv       # 800-row Phase 6 synthetic RAG corpus (is_synthetic=true, zero PII)
-│   └── mock_sla_training_supplement.csv # 500-row Phase 7 synthetic SLA backlog corpus (is_synthetic=true, zero PII)
-├── docs/
-│   ├── ARCHITECTURE.md
-│   └── DEPLOYMENT.md                    # Hosting compatibility assessment, WhatsApp/Langfuse/Supabase checklists & backups
-├── scripts/
-│   ├── generate_mock_grievance_history.py
-│   ├── generate_mock_sla_supplement.py
-│   └── train_sla_model.py
-├── frontend/                            # Next.js (App Router) + TypeScript + Tailwind Officer Command & Citizen Portal
-│   ├── Dockerfile
-│   ├── package.json
-│   └── src/
-│       ├── app/                         # /login, /dashboard, /dashboard/complaints/[id], /incidents, /supervisor, /track
-│       ├── components/                  # AppShell (SSE + Notification Drawer + RBAC nav), Status/Risk badges
-│       └── lib/                         # Typed FastAPI client, AuthProvider + live SSE reconnect hook
-└── backend/
-    ├── Dockerfile
-    ├── alembic.ini
-    ├── alembic/                 # Async Alembic environment and migrations (0001 through 0006)
-    ├── pyproject.toml
-    ├── requirements.txt
-    ├── requirements-dev.txt
-    ├── app/
-    │   ├── ai/                  # Provider-independent LLM layer, LangGraph triage workflow, prompts, AITriageService
-    │   ├── api/                 # FastAPI v1 routers (auth, staff/citizen workflows, sse/ws realtime, notifications, ops)
-    │   ├── core/                # Config, logging + secret scrubbing, RateLimitMiddleware, JWT/HMAC security
-    │   ├── models/              # Enums, canonical IDs, AuditEntry, ComplaintRecord, Phase 4–8 domain models
-    │   ├── embeddings/          # Provider-independent EmbeddingProvider, MockEmbeddingProvider, EmbeddingService
-    │   ├── historical/          # Historical CSV importer, RAG retrieval, duplicate detection, IncidentService
-    │   ├── notifications/       # Channel-agnostic UnifiedNotificationService, privacy-masked EN/HI/MR templates, transports
-    │   ├── ops/                 # OperationalMetricsTracker for AI, webhook, notification, SLA, worker health
-    │   ├── prediction/          # Point-in-time non-PII features, chronological ML training, SLA/recurrence/prioritization services
-    │   ├── realtime/            # Authenticated role/ownership/department-scoped SSE & WebSocket event broker
-    │   ├── master_data/         # Strict CSV header/row/reference validator & dry-run parser
-    │   ├── policy/              # LLM-independent DeterministicPolicyEngine & safety invariants
-    │   ├── schemas/             # Pydantic HTTP/service/AI/historical/incident/prediction/Phase 8 workflow DTOs
-    │   ├── services/            # HealthService, ComplaintService, ComplaintWorkflowService, MasterDataService, PolicyService
-    │   ├── interfaces/          # Protocol abstractions for DI
-    │   ├── infrastructure/      # PostgreSQL + pgvector stores, LangfuseCompatibleTracer, SignedTokenAuthVerifier
-    │   ├── database/            # Async SQLAlchemy engine, pg_advisory_xact_lock, TransactionManager
-    │   ├── channels/
-    │   │   ├── intake_service.py # UnifiedChannelIntakeService shared across all intake channels
-    │   │   ├── telegram/         # Multilingual manual (/start) & AI-assisted (/triage) Telegram intake adapter
-    │   │   └── whatsapp/         # Meta Cloud API HMAC webhook, idempotency, template/retry transport & intake adapter
-    │   ├── worker.py            # Graceful background worker (notification retries, SLA refresh, Langfuse flush)
-    │   └── main.py              # FastAPI application factory and ASGI entrypoint
-    └── tests/
-        ├── conftest.py
-        ├── unit/
-        └── integration/
+---
+
+## 1. What Problem HackFusion Solves
+
+Students and citizens in large institutions often face fragmented grievance channels—emails, paper forms, or unmonitored chat groups—with no clear routing, no SLA visibility, no audit trail, and no guarantee that a complaint was actually resolved before being marked closed.
+
+HackFusion provides a single, auditable platform where grievances submitted over **Telegram** or the **Citizen Web Portal** (in **English, Hindi, or Marathi**) are structured by a multi-agent LangGraph pipeline, evaluated by a **deterministic policy engine**, routed to authorized **departmental officers**, monitored by **supervisors**, and **never closed without verified citizen confirmation**.
+
+---
+
+## 2. Why Traditional Institutional Grievance Systems Are Insufficient
+
+- **Opaque routing:** Complaints get lost between departments or sit unassigned without SLA tracking.
+- **Premature closure:** Staff can mark tickets "closed" without the citizen confirming the fix.
+- **Unbounded AI risk:** Naive AI bots can hallucinate department assignments, auto-reject valid complaints, or leak sensitive reporter identities.
+- **Zero observability:** Institutions cannot inspect why an AI classifier or routing step made a recommendation.
+
+---
+
+## 3. How HackFusion Solves the Problem
+
+| Principle | Implementation in HackFusion |
+|---|---|
+| **Unified Multi-Channel Intake** | Telegram (`UnifiedChannelIntakeService`) and Web (`/track/new`) route through the exact same `ComplaintService` and `DeterministicPolicyEngine`. |
+| **Deterministic Authority** | AI never writes directly to sensitive state. `DeterministicPolicyEngine` enforces sensitivity, identity hiding, human review, and department mapping. |
+| **Mandatory Citizen Confirmation** | Officers propose resolutions (`propose-resolution`); only the authenticated complaint owner can confirm (`RESOLVED`) or dispute (`REOPENED`). Direct `RESOLVED`/`CLOSED` bypasses are rejected by the backend. |
+| **Department Isolation & RBAC** | Officers and supervisors are scoped to their authorized `department_code`; sensitive cases require Supervisor/Admin sign-off. |
+| **AI Operations Observatory** | Persisted, secret/PII-redacted execution traces (`ai_execution_traces`) visualize LangGraph, model, policy, and workflow spans in `/dashboard/observatory`. |
+
+---
+
+## 4. Key Features
+
+- **Multilingual Intake (EN / HI / MR):** Guided Telegram bot and Citizen Web Portal with explicit review-and-confirm before submission.
+- **5 Authoritative Citizen Categories:**
+  1. `academic_support` — Academic & Classes
+  2. `facilities_maintenance` — Facilities & Maintenance
+  3. `hostel_dining` — Hostel & Dining
+  4. `administration_records` — Administration & Records
+  5. `other_general` — Other / General
+- **Officer Workspace (`/dashboard`, `/dashboard/complaints`):** Assigned & departmental queues, search/filtering, investigation notes, citizen clarification requests, resolution proposals with evidence references, and escalations.
+- **Supervisor Command (`/dashboard/supervisor`):** Department analytics, unassigned/pending-routing queue, officer assignment/reassignment, proactive SLA risk recommendations, and PSI model drift monitoring.
+- **Admin Governance Console (`/dashboard/admin`):** Dry-run CSV validation and atomic import for departments, categories, and category-to-department mappings, plus policy version inspection.
+- **AI Operations & Neural Network Observatory (`/dashboard/observatory`):** Interactive SVG topology graph, zoom/pan, search/type filter, live & historical execution replay, and agent handoff inspection.
+
+---
+
+## 5. End-to-End Workflow
+
+```mermaid
+sequenceDiagram
+    actor Citizen
+    participant Channel as Telegram / Web Portal
+    participant AI as AITriageService (LangGraph)
+    participant Policy as DeterministicPolicyEngine
+    participant Service as ComplaintService & WorkflowService
+    participant Staff as Officer / Supervisor
+
+    Citizen->>Channel: Select language (EN / HI / MR) & describe grievance
+    Channel->>AI: Run structured extraction & category proposal
+    AI-->>Channel: Draft category, location, urgency & summary
+    Citizen->>Channel: Explicitly confirm submission
+    Channel->>Service: Submit confirmed grievance
+    Service->>Policy: Evaluate sensitivity, human-review & dept mapping
+    Policy-->>Service: PolicyDecision (immutable audit)
+    Service-->>Citizen: Complaint ID (HF-YYYY-XXXXXXXX)
+    Staff->>Service: Investigate, request clarification, or propose resolution
+    Service-->>Citizen: Notification (Resolution Proposed)
+    alt Citizen Confirms
+        Citizen->>Service: Confirm resolution
+        Service->>Service: Move to RESOLVED (or UNDER_REVIEW if sensitive/human-review)
+    else Citizen Disputes
+        Citizen->>Service: Dispute with reason
+        Service->>Service: Reopen (REOPENED) & notify department
+    end
 ```
 
-## Implemented Capabilities (Through Phase 8)
+---
 
-- **Health & Readiness Endpoints**: `GET /health` (liveness), `GET /api/v1/health`, `GET /api/v1/health/ready` (`200` when PostgreSQL responds to `SELECT 1`, `503` when unreachable or misconfigured without leaking DSN secrets), `GET /api/v1/meta`, `GET /api/v1/auth/context`.
-- **Durable PostgreSQL Persistence & Migrations**:
-  - Versioned Alembic schema: `0001_initial_schema` (`categories`, `complaints`, `conversation_sessions`, immutable `audit_logs`) and additive `0002_phase4_master_data` (`grievance_categories`, `departments`, `category_department_mappings`, `policy_versions`, immutable `policy_decisions`).
-  - Transaction-scoped advisory locking (`pg_advisory_xact_lock`) preventing pooled connection lock leaks across commits, rollbacks, exceptions, and `asyncio.CancelledError`.
-- **Institutional Master Data & CSV Ingestion Pipeline**:
-  - Validated `grievance_category_master.csv`, `department_directory.csv`, and optional mappings CSV ingestion (`POST /api/v1/admin/master-data/validate` & `/import` restricted to `ADMIN`), supporting dry-run previews, atomic rollbacks, idempotent repeated imports, and `preserve_existing` vs `overwrite` conflict strategies.
-  - RBAC-protected lookup endpoints (`GET /api/v1/categories`, `/api/v1/categories/{category_code}`, `/api/v1/departments`, `/api/v1/departments/{department_code}`) with pagination and jurisdiction/taluka filters.
-- **Deterministic Policy & Safety Engine**:
-  - Pure backend `DeterministicPolicyEngine` enforcing mandatory human review on sensitive/unknown/low-confidence cases, identity-hiding masking, deterministic primary department routing, hard blocking of automated grievance rejection, and versioned immutable `policy_decisions` + audit logs.
-  - Endpoints: `POST /api/v1/policy/evaluate`, `GET /api/v1/policy/decisions/{decision_id}`, `GET /api/v1/policy/versions`, and `POST /api/v1/policy/versions` (`ADMIN` only).
-- **Shared Complaint Service & Telegram Channel**:
-  - Automatic deterministic policy evaluation atomically on complaint submission (`POST /api/v1/complaints` and multilingual `en`/`hi`/`mr` Telegram intake via `/start`), preserving canonical `HF-YYYY-XXXXXXXX` IDs, confirmation invariants, ownership isolation, and restart durability.
-- **Controlled AI Triage & LangGraph Orchestration (Phase 5)**:
-  - Provider-independent `AIModelProvider` contract with deterministic credential-free `MockAIModelProvider` for development/testing, bounded timeout/retry budgets (`ai_max_retries`, `ai_max_clarifications`), and fail-safe manual fallback.
-  - Finite LangGraph `StateGraph` (`detect_language -> extract_grievance -> classify_category -> validate_and_check_missing -> clarification | evaluate_policy -> human_review_check`) executing strictly within **AI recommends -> Deterministic `PolicyService` evaluates -> Authorized Backend Service executes** without auto-submitting or auto-closing complaints.
-  - `POST /api/v1/ai/triage` endpoint (RBAC-protected, non-mutating recommendations only), Telegram `/triage` AI intake with single-question `CLARIFICATION` persistence (`0003_phase5_clarification`), AI-enriched review card (confirm/edit/cancel), `AI_SYSTEM` audit trails, and sanitized local `StructuredLocalTracer` (Langfuse-compatible schema without external cloud keys).
-- **Historical Intelligence, pgvector RAG, Duplicate Detection & Incident Grouping (Phase 6)**:
-  - PostgreSQL `pgvector` extension (`vector(384)`) and HNSW `vector_cosine_ops` indexes via additive Alembic migration `0004_phase6_pgvector_incidents` across `historical_imports`, `historical_cases`, `historical_case_embeddings`, `complaint_embeddings`, `incidents`, `incident_complaints`, and `duplicate_candidates`.
-  - Seeded synthetic benchmark generator (`scripts/generate_mock_grievance_history.py`) producing `800` explicitly marked synthetic records (`datasets/mock_grievance_history.csv`, `is_synthetic=true`, zero PII) plus `datasets/DATA_DICTIONARY.md`.
-  - Provider-independent `EmbeddingProvider` + credential-free deterministic `MockEmbeddingProvider` + fail-closed `UnavailableEmbeddingProvider` + `EmbeddingService` (content-hash reuse and incremental/force rebuild via `POST /api/v1/admin/embeddings/rebuild` and `GET /api/v1/admin/embeddings/status`).
-  - Admin historical ingestion (`POST /api/v1/admin/historical/validate`, `/import`, `GET /api/v1/admin/historical/imports`), staff historical lookup & RAG (`GET /api/v1/historical/cases`, `/cases/{historical_case_id}`, `POST /api/v1/historical/search`, `/compare`), explainable multi-signal duplicate detection (`POST /api/v1/complaints/{complaint_id}/duplicate-check`, `GET /api/v1/complaints/{complaint_id}/related`), and advisory-locked incident grouping (`GET`/`POST /api/v1/incidents`, `GET /api/v1/incidents/{incident_id}`, `GET`/`POST /api/v1/incidents/{incident_id}/complaints`, `DELETE /api/v1/incidents/{incident_id}/complaints/{complaint_id}`).
-  - Post-policy RAG enrichment in `AITriageService` for authorized staff/supervisor/admin callers (stripped from `Role.STUDENT` responses on `POST /api/v1/ai/triage`), prompt-injection sanitization for untrusted historical text, and non-destructive incident grouping preserving every individual complaint ID, status, and history.
-- **Predictive Intelligence & Proactive Grievance Management (Phase 7)**:
-  - Additive Alembic migration `0005_phase7_predictive` creating `predictive_model_runs`, `complaint_sla_predictions`, and `proactive_recommendations` (with DB-enforced `requires_human_authorization IS TRUE`).
-  - Bias-safe, point-in-time non-PII feature extractor (`feat-schema-1.0`) forbidding identifiers, user refs, or raw prose, enforcing strict chronological 60/20/20 train/validation/test splitting with zero future leakage.
-  - Multi-model evaluation comparing `median_heuristic_baseline`, `ridge_logistic_baseline`, `hist_gradient_boosting`, and regularized `xgboost` across MAE, RMSE, precision, recall, F1, ROC-AUC, Brier score, ECE calibration, and PSI drift monitoring, saving SHA-256 checksum-verified experimental artifacts (`is_experimental=true` while trained on synthetic data).
-  - RBAC-protected staff analytics and advisory endpoints (`GET /api/v1/analytics/sla`, `/departments`, `/trends`, `/drift` [Supervisor/Admin], `GET /api/v1/complaints/{complaint_id}/prediction`, `GET /api/v1/incidents/{incident_id}/risk`, `GET /api/v1/recommendations`, `POST /api/v1/recommendations/refresh`, `POST /api/v1/recommendations/{recommendation_id}/review`) distinguishing factual overdue status from predicted risk and refusing unreliable predictions when sample sizes are insufficient.
-- **Multi-Channel Integration, Portals, Notifications & Operational Readiness (Phase 8)**:
-  - Unified intake layer (`UnifiedChannelIntakeService`) shared across Telegram and Meta **WhatsApp Business Cloud API** (`GET`/`POST /api/v1/channels/whatsapp/webhook` with `X-Hub-Signature-256` HMAC validation, `MockWhatsAppTransport` + retry-bounded `HttpxWhatsAppTransport`, delivery status tracking, EN/HI/MR support, unsupported media fallback, and Postgres webhook idempotency via `0006_phase8_multichannel_ops`).
-  - Channel-independent `UnifiedNotificationService` supporting In-App, Telegram, WhatsApp approved templates, and future Email/SMS adapters, strictly redacting sensitive grievance descriptions/identities and respecting user channel preferences (`/api/v1/notifications`, `/preferences`).
-  - Complete officer & citizen backend workflows (`/api/v1/staff/dashboard/summary`, `/staff/complaints`, `/staff/complaints/{id}`, assign, status, staff-only internal notes, clarification request/response, resolution propose/confirm/dispute reopening, escalation) preserving sensitive human closure gates and full audit logs.
-  - Authenticated, role/ownership/department-filtered real-time updates via **SSE** (`GET /api/v1/events/stream` with `Last-Event-ID` cursor replay) and **WebSocket** (`WS /api/v1/ws/events`), sliding-window `RateLimitMiddleware`, HS256 JWT `SignedTokenAuthVerifier`, optional PII-scrubbed `LangfuseCompatibleTracer`, background worker (`python -m app.worker`), operational diagnostics (`GET /api/v1/ops/status`), Docker/Compose definitions, and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-  - **Next.js Officer Command & Citizen Tracking Portal (`frontend/`):** Responsive TypeScript + Tailwind App Router UI with role-protected `/dashboard`, `/dashboard/complaints`, `/dashboard/complaints/[complaintId]`, `/dashboard/incidents`, `/dashboard/supervisor`, `/track`, `/track/[complaintId]`, `/track/preferences`, live SSE alerts, and notification drawer.
+## 6. Telegram Bot — Live Demonstration
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for schema, policy rules, hosting assessment, and dependency boundaries.
+HackFusion's Telegram bot (`@HackFusionOfficialBot`) connects directly to the FastAPI webhook endpoint (`/api/v1/channels/telegram/webhook`) and shares `UnifiedChannelIntakeService` and `UnifiedNotificationService` with the web portal.
 
-## Windows PowerShell Setup & Commands
+Supported commands and flows:
+- `/start` — Language selection (`EN` / `HI` / `MR`) and onboarding
+- Guided grievance submission with category, location, summary, and explicit confirmation
+- `/status <COMPLAINT_ID>` — Real-time status lookup scoped to the authenticated Telegram user
+- `/triage`, `/help`, `/cancel` — Session-safe triage and cancellation without creating unintended records
 
-Start from the repository root (`HackFusion`), copy `.env.example` to `.env`, and work inside `backend`:
+> **Demonstration Videos:** No `.mp4` / `.mov` recording files are currently present in the repository root. Once Telegram demonstration recordings are added to the repository root, they can be linked directly from this section with preview thumbnails.
 
-```powershell
-Copy-Item .env.example .env
-Set-Location backend
+---
+
+## 7. Citizen Web Portal (`/track`, `/track/new`, `/track/[complaintId]`)
+
+- **Multilingual Submission (`/track/new`):** Supports English, Hindi, and Marathi, AI-assisted drafting via `/api/v1/ai/triage`, and an explicit confirmation review step before calling `POST /api/v1/complaints`.
+- **Tracking & Verification (`/track/[complaintId]`):** Citizens view live status, respond to officer clarification requests, and confirm or dispute proposed resolutions.
+- **Notification Preferences (`/track/preferences`):** Opt-in/opt-out channel notification controls.
+
+---
+
+## 8. Institutional Officer, Supervisor & Admin Workspaces
+
+| Role | Primary Routes | Capabilities (Backend-Enforced) |
+|---|---|---|
+| **Officer** | `/dashboard`, `/dashboard/complaints`, `/dashboard/complaints/[complaintId]` | View department-scoped queue, accept & begin investigation, request clarification, add internal notes, propose resolution with evidence reference, escalate cases. |
+| **Supervisor** | `/dashboard/supervisor`, `/dashboard/incidents` | Monitor department analytics & trends, assign/reassign complaints, review AI prioritization recommendations, monitor PSI drift & worker health, sign off on sensitive cases. |
+| **Admin** | `/dashboard/admin`, `/dashboard/observatory` | Manage departments, categories, and CSV mappings (`/admin/master-data/validate`, `/import`), inspect policy versions, inspect AI Observatory execution traces. |
+
+---
+
+## 9. Multi-Agent AI Architecture & Observatory
+
+HackFusion's `AITriageService` executes a 7-node LangGraph `StateGraph`:
+1. `detect_language` — Detects `EN`, `HI`, or `MR`
+2. `extract_grievance` — Extracts structured location, duration, and urgency hints
+3. `classify_category` — Proposes one of the 5 authoritative categories with confidence
+4. `validate_and_check_missing` — Checks required fields against configured bounds
+5. `clarification` — Generates targeted follow-up prompts when details are missing
+6. `generate_summary` — Produces a concise staff-facing summary
+7. `policy_handoff` — Hands proposals to `DeterministicPolicyEngine` (never directly mutating complaint state)
+
+Every execution emits sanitized spans (`ai_execution_traces`, migration `0009`) inspected in `/dashboard/observatory`. Raw citizen narratives, credentials, emails, and phone numbers are redacted at both service and repository write boundaries (`sanitize_trace_attributes`, `sanitize_error_detail`).
+
+<details>
+<summary>Architecture Diagrams (source files in <code>docs/diagrams/</code>)</summary>
+
+- [01-overall-architecture.mmd](docs/diagrams/01-overall-architecture.mmd)
+- [02-grievance-lifecycle.mmd](docs/diagrams/02-grievance-lifecycle.mmd)
+- [03-multi-agent-ai-flow.mmd](docs/diagrams/03-multi-agent-ai-flow.mmd)
+- [04-deterministic-policy.mmd](docs/diagrams/04-deterministic-policy.mmd)
+- [05-department-routing.mmd](docs/diagrams/05-department-routing.mmd)
+- [06-resolution-confirmation-lifecycle.mmd](docs/diagrams/06-resolution-confirmation-lifecycle.mmd)
+
+```mermaid
+flowchart LR
+    subgraph Channels["Citizen Intake Channels"]
+        TG["Telegram Bot"]
+        WEB["Citizen Web Portal (/track/new)"]
+    end
+    subgraph Core["Authoritative Services"]
+        UIS["UnifiedChannelIntakeService"]
+        AIT["AITriageService (LangGraph)"]
+        POL["DeterministicPolicyEngine"]
+        CS["ComplaintService"]
+        CWS["ComplaintWorkflowService"]
+        OBS["ObservabilityService"]
+    end
+    DB[("PostgreSQL 17 + pgvector")]
+    TG --> UIS --> CS
+    WEB --> CS
+    UIS --> AIT --> POL
+    CS --> POL --> DB
+    CWS --> DB
+    AIT --> OBS --> DB
 ```
 
-1. **Create & activate virtual environment:**
+</details>
 
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
+---
 
-2. **Install dependencies:**
+## 10. Database & Backend Architecture
 
-   ```powershell
-   python -m pip install -r requirements-dev.txt
-   ```
+- **Backend:** FastAPI, Python 3.11+, async SQLAlchemy Core (`asyncpg`), Alembic (`0001`–`0009`), Pydantic v2.
+- **Database:** PostgreSQL 16/17 with `pgvector` (verified against Supabase PostgreSQL 17.12 + `pgvector` 0.8.2).
+- **Authoritative Services:** `ComplaintService`, `ComplaintWorkflowService`, `PolicyService` + `DeterministicPolicyEngine`, `MasterDataService`, `UnifiedChannelIntakeService`, `UnifiedNotificationService`, `ObservabilityService`, `SLAPredictionService`, `PrioritizationService`, `IncidentService`.
+- **Master-Data Configuration:** Institutional departments and category-to-department mappings are intentionally **not fabricated**. Until an Admin imports official CSVs via `/dashboard/admin` using the templates in [`docs/master_data_templates/`](docs/master_data_templates/), incoming grievances register cleanly in `awaiting_review` inside the unassigned/pending-routing queue.
 
-   > **Windows Application Control fallback:** If copied `.venv\Scripts\python.exe` stubs are blocked by Windows Application Control (`WinError 4551`), install into `.venv\site-packages` and set `PYTHONPATH`:
-   >
-   > ```powershell
-   > python -m pip install --target .venv\site-packages -r requirements-dev.txt
-   > $env:PYTHONPATH = "$PWD\.venv\site-packages;$PWD"
-   > ```
+---
 
-3. **Configure `.env` and apply Alembic migrations (`0001` through `0006`):**
+## 11. Security & Privacy Principles
 
-   Set `PERSISTENCE_BACKEND=postgres` and `DATABASE_URL=postgresql+asyncpg://...` in `.env` (plus optional `AUTH_*`, `POLICY_*`, `MASTER_DATA_*`, `AI_PROVIDER=mock`, `EMBEDDING_PROVIDER=mock`, `HISTORICAL_*`/`DUPLICATE_*`, `PREDICTION_*`/`SLA_RISK_*`, `WHATSAPP_*`, `NOTIFICATIONS_*`, `RATE_LIMIT_*`, and `LANGFUSE_*` settings documented in `.env.example`), then run:
+- **Fail-closed production TLS:** Production mode rejects missing, `disable`, or `allow` `DATABASE_SSL_MODE` values.
+- **Mandatory Citizen Confirmation:** No officer, supervisor, admin, or generic `/status` call can transition a complaint to `RESOLVED` or `CLOSED` without a valid, un-disputed `citizen_resolution_confirmed_at`.
+- **Monotonic Sensitivity & Human Review:** Once any policy decision marks a complaint `sensitive`, `requires_human_review`, or `identity_hiding_required`, subsequent evaluations cannot downgrade it; officers cannot invoke `/policy/evaluate` on existing `complaint_id`s.
+- **Department Isolation & PII Masking:** Department-scoped staff cannot access other departments' complaints or global AI observability traces; citizen identifiers are masked in logs, traces, and staff views when required.
 
-   ```powershell
-   python -m alembic upgrade head
-   ```
+---
 
-4. **Run the FastAPI backend:**
+## 12. Technology Stack
 
-   ```powershell
-   python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-   ```
+- **Backend:** Python 3.11+, FastAPI, LangGraph, SQLAlchemy Core (async), asyncpg, Alembic, Pydantic, Ruff, Mypy, Pytest
+- **Frontend:** Next.js 15, React, TypeScript (strict), Tailwind CSS, Lucide Icons, ESLint
+- **Database & Vector Search:** PostgreSQL 16/17, `pgvector`
+- **Channels & Observability:** Telegram Bot API, SSE realtime updates, Langfuse-compatible tracing + PostgreSQL `ai_execution_traces`
 
-5. **Run Telegram polling (optional standalone CLI with bot token configured):**
+---
 
-   ```powershell
-   python -m app.channels.telegram.polling
-   ```
+## 13. Local Development Setup
 
-6. **Run the Next.js Officer & Citizen Web Portal:**
+### Prerequisites
+- Python 3.11+
+- Node.js 20+
+- PostgreSQL 16/17 with `pgvector` (or Supabase PostgreSQL Session Pooler URI)
 
-   ```powershell
-   Set-Location ../frontend
-   npm install
-   npm run dev
-   ```
+### Backend Setup
+```bash
+cd backend
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# Linux/macOS: source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp ../.env.example .env   # Configure database URI, secrets, and optional Telegram/AI keys
+alembic upgrade head
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
 
-7. **Run backend background worker (optional alongside FastAPI API):**
+In a separate terminal, start the background worker:
+```bash
+cd backend
+python -m app.worker
+```
 
-   ```powershell
-   Set-Location ../backend
-   python -m app.worker
-   ```
+### Frontend Setup
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-8. **Run automated tests, formatting, lint, and strict type checks:**
+Open `http://localhost:3000` in your browser.
 
-   ```powershell
-   # Backend (inside backend/)
-   python -m pytest -v
-   python -m ruff format --check app tests alembic ../scripts
-   python -m ruff check app tests alembic ../scripts
-   python -m mypy
+---
 
-   # Frontend (inside frontend/)
-   npm run lint
-   npm run typecheck
-   npm run build
-   ```
+## 14. Testing Instructions
 
-## Known Dataset & Deployment Notes (Phase 8)
+### Backend (Lint, Typecheck & Tests)
+```bash
+cd backend
+ruff check app tests alembic ../scripts
+mypy
+pytest -q
+```
 
-- **Deterministic Mock Providers & Experimental Synthetic SLA Model:** Local development and tests run credential-free via `AI_PROVIDER=mock`, `EMBEDDING_PROVIDER=mock`, and `WHATSAPP_PROVIDER=mock`; Phase 7 SLA artifact `sla-model-1.0.0` remains explicitly marked **`is_experimental=true`** (`dataset_origin=synthetic`) until retrained on real institutional resolution logs.
-- **Official Category/Department CSVs Absent From Repo:** Neither `grievance_category_master.csv` nor `department_directory.csv` is included yet, so `grievance_categories` and `departments` start empty until uploaded via `POST /api/v1/admin/master-data/import`.
-- **External Integrations & Future Extensions:** Live Meta WhatsApp Cloud API delivery, Telegram Cloud webhook/polling, external Langfuse Cloud ingestion, and production hosting require operator-supplied credentials verified against staging targets (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)). Voice/audio intake remains a dedicated future extension.
+### Frontend (Lint, Typecheck, Unit Tests & Production Build)
+```bash
+cd frontend
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+---
+
+## 15. Current Implementation Status & Roadmap
+
+- **Implemented & Verified:**
+  - Unified Telegram + Web multilingual (`EN`/`HI`/`MR`) intake, AI triage, deterministic policy evaluation, and Supabase PostgreSQL (`0001`–`0009`) persistence.
+  - Officer, Supervisor, and Admin workspaces with department isolation, citizen resolution confirmation/dispute lifecycle, SLA/escalation prioritization, and AI Operations Observatory.
+- **Requires Institutional Configuration Before Production Use:**
+  - Official institutional departments, category-to-department CSV mappings (templates in `docs/master_data_templates/`), SLA thresholds, and production SSO/JWT/Telegram credentials.
+- **Deferred / Planned:**
+  - WhatsApp Business API activation (scaffolded, intentionally disabled).
+  - Voice/audio grievance transcription.
+
+---
+
+## 16. Contributing
+
+1. Work on a feature branch from the active development branch.
+2. Keep `.env` and all credentials out of Git.
+3. Ensure `ruff`, `mypy`, `pytest`, `eslint`, `tsc --noEmit`, and `next build` pass before opening a pull request.
+4. Preserve migrations `0001`–`0009` (all new database changes must be additive).
+
+---
+
+## 17. License
+
+No repository license file is currently committed. Contact the repository maintainer before redistributing or deploying externally.

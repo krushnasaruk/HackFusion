@@ -1,0 +1,13 @@
+flowchart TD
+    IN["AI Proposal + Category + Confidence + Master Data"] --> DPE["DeterministicPolicyEngine.evaluate_complaint"]
+    DPE --> C1{"Category known & active?"}
+    C1 -->|No| HR1["requires_human_review = true"]
+    C1 -->|Yes| C2{"Sensitive category or keyword?"}
+    C2 -->|Yes| HR2["sensitive = true, identity_hiding = true, requires_human_review = true"]
+    C2 -->|No| C3{"Confidence >= threshold?"}
+    C3 -->|No| HR3["requires_human_review = true"]
+    C3 -->|Yes| MAP["Resolve active CategoryDepartmentMapping"]
+    HR1 --> OUT["Immutable PolicyDecision + blocked_actions: [auto_reject_complaint, auto_close_complaint]"]
+    HR2 --> OUT
+    HR3 --> OUT
+    MAP --> OUT

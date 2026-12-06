@@ -24,9 +24,12 @@ MANIFEST
 
 # Virtual environments
 .venv/
+.venv-*/
+backend/.venv-*/
 venv/
 ENV/
 env/
+.opencode/backups/
 
 # Environment variables and secrets
 .env
