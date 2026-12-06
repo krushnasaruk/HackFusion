@@ -1,0 +1,8 @@
+flowchart LR
+    CAT["5 Citizen Categories (Academic, Facilities, Hostel, Admin, Other)"] --> MAP{"Active Mapping in category_department_mappings?"}
+    MAP -->|Yes| DEPT["Assign Policy Recommended Department"]
+    MAP -->|No| UNASS["Unassigned / Pending Routing Queue (awaiting_review)"]
+    DEPT --> OFF["Department-Scoped Officer Queue"]
+    OFF --> ESC["Supervisor Escalation & Reassignment"]
+    UNASS --> ADM["Admin CSV Master-Data Import (/dashboard/admin)"]
+    ADM --> MAP

@@ -1,0 +1,14 @@
+stateDiagram-v2
+    [*] --> awaiting_review
+    awaiting_review --> under_review: Staff accepts / investigates
+    awaiting_review --> clarification_requested: Staff requests clarification
+    clarification_requested --> under_review: Citizen clarifies
+    under_review --> resolution_proposed: Officer proposes resolution
+    resolution_proposed --> resolved: Citizen confirms (non-sensitive)
+    resolution_proposed --> under_review: Citizen confirms (sensitive/human-review)
+    under_review --> resolved: Supervisor/Admin sign-off (after citizen confirm)
+    resolved --> closed: Staff closes (valid citizen confirmation required)
+    resolution_proposed --> reopened: Citizen disputes
+    resolved --> reopened: Citizen disputes
+    reopened --> under_review: Staff re-investigates
+    closed --> reopened: Explicit reopen

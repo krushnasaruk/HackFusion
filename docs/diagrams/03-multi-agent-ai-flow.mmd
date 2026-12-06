@@ -1,0 +1,10 @@
+flowchart TD
+    START(["Incoming Citizen Message"]) --> N1["detect_language (EN / HI / MR)"]
+    N1 --> N2["extract_grievance (location, duration, urgency)"]
+    N2 --> N3["classify_category (5 authoritative categories)"]
+    N3 --> N4["validate_and_check_missing"]
+    N4 -->|Missing required details| N5["clarification (targeted follow-up)"]
+    N4 -->|Complete| N6["generate_summary"]
+    N6 --> N7["policy_handoff -> DeterministicPolicyEngine"]
+    N5 --> END(["Return AITriageResult + Telemetry Spans"])
+    N7 --> END

@@ -1,0 +1,6 @@
+category_code,category_name,subcategory_code,subcategory_name,department_code,is_sensitive,requires_identity_hiding,requires_human_review,auto_resolution_allowed,default_sla_days,is_active
+academic_support,Academic & Classes,,,<REPLACE_WITH_DEPT_CODE>,false,false,false,false,3,true
+facilities_maintenance,Facilities & Maintenance,,,<REPLACE_WITH_DEPT_CODE>,false,false,false,false,3,true
+hostel_dining,Hostel & Dining,,,<REPLACE_WITH_DEPT_CODE>,false,false,false,false,2,true
+administration_records,Administration & Records,,,<REPLACE_WITH_DEPT_CODE>,false,false,false,false,5,true
+other_general,Other / General,,,<REPLACE_WITH_DEPT_CODE>,false,false,true,false,3,true

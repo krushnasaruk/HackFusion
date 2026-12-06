@@ -1,0 +1,47 @@
+flowchart LR
+    subgraph Channels["Citizen Intake Channels"]
+        TG["Telegram Bot (@HackFusionOfficialBot)"]
+        WEB["Citizen Web Portal (/track/new)"]
+    end
+
+    subgraph Intake["Authoritative Intake & AI Triage"]
+        UIS["UnifiedChannelIntakeService"]
+        AIT["AITriageService (LangGraph 7-Node Graph)"]
+        EMB["Embedding Service (384-dim)"]
+        OBS["ObservabilityService (ai_execution_traces)"]
+    end
+
+    subgraph Governance["Deterministic Governance & Persistence"]
+        POL["DeterministicPolicyEngine"]
+        CS["ComplaintService"]
+        CWS["ComplaintWorkflowService"]
+        DB[("Supabase PostgreSQL 17.12 + pgvector")]
+    end
+
+    subgraph Staff["Institutional Operations & Notifications"]
+        OFF["Officer Workspace (/dashboard, /dashboard/complaints)"]
+        SUP["Supervisor Command (/dashboard/supervisor)"]
+        ADM["Admin Console (/dashboard/admin)"]
+        OBSV["AI Observatory (/dashboard/observatory)"]
+        NOTIF["UnifiedNotificationService"]
+        WRK["Background Worker (app.worker)"]
+    end
+
+    TG --> UIS --> CS
+    WEB --> CS
+    UIS --> AIT
+    WEB --> AIT
+    AIT --> EMB
+    AIT --> POL
+    AIT --> OBS
+    CS --> POL
+    CS --> OBS
+    CS --> DB
+    CWS --> DB
+    CWS --> NOTIF
+    OFF --> CWS
+    SUP --> CWS
+    ADM --> DB
+    OBSV --> OBS
+    WRK --> NOTIF
+    WRK --> DB

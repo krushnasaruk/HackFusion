@@ -1,0 +1,25 @@
+sequenceDiagram
+    actor Citizen
+    participant Channel as Telegram / Web Portal
+    participant AI as AITriageService (LangGraph)
+    participant Policy as DeterministicPolicyEngine
+    participant Service as ComplaintService & WorkflowService
+    participant Staff as Officer / Supervisor
+
+    Citizen->>Channel: Select language (EN / HI / MR) & describe grievance
+    Channel->>AI: Run structured extraction & category proposal
+    AI-->>Channel: Draft category, location, urgency & summary
+    Citizen->>Channel: Explicitly confirm submission
+    Channel->>Service: Submit confirmed grievance
+    Service->>Policy: Evaluate sensitivity, human-review & dept mapping
+    Policy-->>Service: PolicyDecision (immutable audit)
+    Service-->>Citizen: Complaint ID (HF-YYYY-XXXXXXXX)
+    Staff->>Service: Investigate, request clarification, or propose resolution
+    Service-->>Citizen: Notification (Resolution Proposed)
+    alt Citizen Confirms
+        Citizen->>Service: Confirm resolution
+        Service->>Service: Move to RESOLVED (or UNDER_REVIEW if sensitive/human-review)
+    else Citizen Disputes
+        Citizen->>Service: Dispute with reason
+        Service->>Service: Reopen (REOPENED) & notify department
+    end
