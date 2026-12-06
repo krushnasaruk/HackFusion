@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { RiskBadge, StatusBadge } from "@/components/StatusBadge";
@@ -26,6 +27,7 @@ export default function ComplaintDetailWorkspacePage() {
   const [noteInput, setNoteInput] = useState("");
   const [clarificationInput, setClarificationInput] = useState("");
   const [resolutionInput, setResolutionInput] = useState("");
+  const [resolutionEvidence, setResolutionEvidence] = useState("");
   const [escalationInput, setEscalationInput] = useState("");
   const [incidentTitle, setIncidentTitle] = useState("");
   const [incidentJurisdiction, setIncidentJurisdiction] = useState("Pune District");
@@ -352,6 +354,37 @@ export default function ComplaintDetailWorkspacePage() {
           </div>
 
           <aside className="space-y-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Quick Investigation Actions</h3>
+                <Link
+                  href="/dashboard/observatory"
+                  className="text-sky-700 font-semibold hover:underline"
+                >
+                  AI Observatory &rarr;
+                </Link>
+              </div>
+              {(detail.status === "awaiting_review" || detail.status === "reopened") && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() =>
+                    void runAction(
+                      `/complaints/${complaintId}/status`,
+                      {
+                        status: "under_review",
+                        reason: "Officer accepted assignment and began investigation.",
+                      },
+                      "Investigation started (status moved to under_review).",
+                    )
+                  }
+                  className="w-full rounded-lg bg-indigo-700 text-white py-2 font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  Accept &amp; Begin Investigation
+                </button>
+              )}
+            </div>
+
             {detail.recommendations.length > 0 && (
               <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2">
                 <h3 className="text-sm font-bold text-slate-900">AI Recommendations</h3>
@@ -451,16 +484,26 @@ export default function ComplaintDetailWorkspacePage() {
                 placeholder="Document corrective action taken..."
                 className="w-full rounded border border-slate-300 p-2"
               />
+              <input
+                type="text"
+                value={resolutionEvidence}
+                onChange={(e) => setResolutionEvidence(e.target.value)}
+                placeholder="Evidence / work-order reference (optional)"
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+              />
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() =>
+                onClick={() => {
+                  const summary = resolutionEvidence.trim()
+                    ? `${resolutionInput.trim()}\nEvidence Ref: ${resolutionEvidence.trim()}`
+                    : resolutionInput.trim();
                   void runAction(
                     `/complaints/${complaintId}/propose-resolution`,
-                    { resolution_summary: resolutionInput },
+                    { resolution_summary: summary },
                     "Resolution proposed; citizen notified to confirm or dispute.",
-                  )
-                }
+                  );
+                }}
                 className="w-full rounded-lg bg-emerald-700 text-white py-2 font-semibold cursor-pointer disabled:opacity-60"
               >
                 Propose Resolution

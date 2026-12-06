@@ -7,10 +7,13 @@ import {
   Activity,
   Bell,
   CheckCheck,
+  Database,
+  FilePlus2,
   FileSearch,
   Layers,
   LayoutDashboard,
   LogOut,
+  Network,
   ShieldCheck,
   SlidersHorizontal,
 } from "lucide-react";
@@ -90,6 +93,7 @@ export function AppShell({ children, allowedRoles, title, subtitle }: AppShellPr
 
   const isStaff = session.role !== "student";
   const isSupervisor = session.role === "supervisor" || session.role === "admin";
+  const isAdmin = session.role === "admin";
 
   const navItems = isStaff
     ? [
@@ -97,11 +101,16 @@ export function AppShell({ children, allowedRoles, title, subtitle }: AppShellPr
         { href: "/dashboard/complaints", label: "Complaints", icon: FileSearch },
         { href: "/dashboard/incidents", label: "Incidents", icon: Layers },
         ...(isSupervisor
-          ? [{ href: "/dashboard/supervisor", label: "Supervisor & Ops", icon: ShieldCheck }]
+          ? [
+              { href: "/dashboard/supervisor", label: "Supervisor & Ops", icon: ShieldCheck },
+              { href: "/dashboard/observatory", label: "AI Observatory", icon: Network },
+            ]
           : []),
+        ...(isAdmin ? [{ href: "/dashboard/admin", label: "Admin Console", icon: Database }] : []),
       ]
     : [
         { href: "/track", label: "My Grievances", icon: FileSearch },
+        { href: "/track/new", label: "Submit Grievance", icon: FilePlus2 },
         { href: "/track/preferences", label: "Notification Prefs", icon: SlidersHorizontal },
       ];
 

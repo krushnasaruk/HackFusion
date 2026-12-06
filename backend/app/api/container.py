@@ -70,6 +70,10 @@ from app.infrastructure.postgres_repositories import (
     PostgreSQLConversationStore,
 )
 from app.infrastructure.prediction_repository import InMemoryPredictionRepository
+from app.infrastructure.telemetry_repository import (
+    InMemoryTelemetryRepository,
+    PostgreSQLTelemetryRepository,
+)
 from app.interfaces.audit import AuditSink
 from app.interfaces.auth import AuthVerifier
 from app.interfaces.clock import Clock
@@ -87,6 +91,7 @@ from app.interfaces.phase8 import (
 )
 from app.interfaces.policy import PolicyRepository
 from app.interfaces.prediction import PredictionRepository
+from app.interfaces.telemetry import TelemetryRepository
 from app.models.enums import Channel, Environment, NotificationChannel
 from app.notifications.channels import (
     EmailNotificationSender,
@@ -106,6 +111,7 @@ from app.realtime.broker import RealtimeEventBroker
 from app.services.complaint_service import ComplaintService, resolve_category_catalogue
 from app.services.complaint_workflow_service import ComplaintWorkflowService
 from app.services.master_data_service import MasterDataService
+from app.services.observability_service import ObservabilityService
 from app.services.policy_service import PolicyService
 
 
@@ -147,6 +153,8 @@ class ServiceContainer:
     prioritization_service: PrioritizationService
     ai_triage_service: AITriageService
     realtime_broker: RealtimeEventBroker
+    telemetry_repository: TelemetryRepository
+    observability_service: ObservabilityService
     notification_service: UnifiedNotificationService
     complaint_service: ComplaintService
     complaint_workflow_service: ComplaintWorkflowService
@@ -230,6 +238,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
     prediction_repository: PredictionRepository
     conversation_store: ConversationStore
     whatsapp_conversation_store: ConversationStore
+    telemetry_repository: TelemetryRepository
     schema_dimensions: int
 
     if backend == "postgres":
@@ -251,6 +260,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
             schema_dimensions=PGVECTOR_EMBEDDING_DIMENSIONS,
         )
         prediction_repository = PostgreSQLPredictionRepository(database_manager)
+        telemetry_repository = PostgreSQLTelemetryRepository(database_manager)
         conversation_store = PostgreSQLConversationStore(
             database_manager,
             channel=Channel.TELEGRAM,
@@ -291,6 +301,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         )
         conversation_store = InMemoryConversationStore()
         whatsapp_conversation_store = InMemoryConversationStore()
+        telemetry_repository = InMemoryTelemetryRepository()
         schema_dimensions = settings.embedding_dimensions
 
     observability_tracer: ObservabilityTracer = (
@@ -314,6 +325,11 @@ def build_default_container(settings: Settings) -> ServiceContainer:
     )
     auth_verifier = build_auth_verifier(settings, clock=clock)
     realtime_broker = RealtimeEventBroker(clock=clock)
+    observability_service = ObservabilityService(
+        telemetry_repo=telemetry_repository,
+        settings=settings,
+        clock=clock,
+    )
     whatsapp_transport = _build_whatsapp_transport(settings)
 
     senders: dict[NotificationChannel, ExternalNotificationSender] = {
@@ -436,6 +452,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         settings=settings,
         tracer=observability_tracer,
         historical_retrieval_service=historical_retrieval_service,
+        observability_service=observability_service,
     )
     complaint_service = ComplaintService(
         repository=complaint_repository,
@@ -448,6 +465,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         policy_service=policy_service,
         notification_service=notification_service,
         realtime_broker=realtime_broker,
+        observability_service=observability_service,
     )
     complaint_workflow_service = ComplaintWorkflowService(
         complaint_repository=complaint_repository,
@@ -541,6 +559,8 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         prioritization_service=prioritization_service,
         ai_triage_service=ai_triage_service,
         realtime_broker=realtime_broker,
+        telemetry_repository=telemetry_repository,
+        observability_service=observability_service,
         notification_service=notification_service,
         complaint_service=complaint_service,
         complaint_workflow_service=complaint_workflow_service,

@@ -31,6 +31,8 @@ from app.interfaces.master_data import MasterDataRepository
 from app.interfaces.observability import ObservabilityTracer
 from app.models.audit import AuditEntry
 from app.models.enums import ActorType, Language
+from app.models.observability import TelemetryEventRecord
+from app.services.observability_service import ObservabilityService
 from app.services.policy_service import PolicyService
 
 _ai_service_logger = logging.getLogger(f"{APP_LOGGER_NAME}.ai.service")
@@ -53,6 +55,7 @@ class AITriageService:
         settings: Settings,
         tracer: ObservabilityTracer | None = None,
         historical_retrieval_service: HistoricalRetrievalService | None = None,
+        observability_service: ObservabilityService | None = None,
     ) -> None:
         self._provider = provider
         self._master_repo = master_repo
@@ -63,6 +66,7 @@ class AITriageService:
         self._settings = settings
         self._tracer = tracer
         self._historical_retrieval = historical_retrieval_service
+        self._observability = observability_service
 
     async def _load_active_categories(self) -> tuple[CategoryCandidateContext, ...]:
         if await self._master_repo.has_authoritative_categories():
@@ -398,6 +402,104 @@ class AITriageService:
                     "policy_decision_id": metadata["policy_decision_id"],
                 },
             )
+        if self._observability is not None:
+            try:
+                exec_id = str(result.execution_id)
+                now = result.created_at
+                spans: list[TelemetryEventRecord] = []
+                for idx, step in enumerate(result.traces):
+                    node_name = step.node_name
+                    comp_id = f"langgraph:{node_name}"
+                    if node_name == "classify_category":
+                        comp_type = "classifier"
+                    elif node_name == "human_review_check":
+                        comp_type = "human_checkpoint"
+                    else:
+                        comp_type = "langgraph_node"
+                    is_llm_node = node_name in {"extract_grievance", "classify_category"}
+                    spans.append(
+                        TelemetryEventRecord(
+                            execution_id=exec_id,
+                            correlation_id=request_id or result.trace_id,
+                            complaint_id=complaint_id,
+                            span_id=f"{exec_id}:n{idx}",
+                            component_id=comp_id,
+                            component_type=comp_type,
+                            event_type="workflow_node",
+                            status="completed" if step.status == "completed" else step.status,
+                            provider_name=result.provider if is_llm_node else "langgraph",
+                            model_name=result.model if is_llm_node else None,
+                            latency_ms=step.duration_ms,
+                            input_summary={"language": result.detected_language.value},
+                            output_summary={"step_status": step.status, **step.metadata},
+                            started_at=now,
+                            completed_at=now,
+                            created_at=now,
+                        )
+                    )
+                tok = result.token_usage
+                provider_status = (
+                    "failed" if result.status == AIExecutionStatus.FAILED_CLOSED else "completed"
+                )
+                spans.append(
+                    TelemetryEventRecord(
+                        execution_id=exec_id,
+                        correlation_id=request_id or result.trace_id,
+                        complaint_id=complaint_id,
+                        span_id=f"{exec_id}:provider",
+                        component_id="ai_provider",
+                        component_type="llm_provider",
+                        event_type="model_invocation",
+                        status=provider_status,
+                        provider_name=result.provider,
+                        model_name=result.model,
+                        prompt_tokens=tok.prompt_tokens if tok.total_tokens > 0 else None,
+                        completion_tokens=tok.completion_tokens if tok.total_tokens > 0 else None,
+                        total_tokens=tok.total_tokens if tok.total_tokens > 0 else None,
+                        input_summary={"prompt_version": result.prompt_version},
+                        output_summary={
+                            "suggested_category": metadata["suggested_category"],
+                            "confidence": conf,
+                        },
+                        error_code=result.error_code,
+                        started_at=now,
+                        completed_at=now,
+                        created_at=now,
+                    )
+                )
+                if policy_decision is not None:
+                    spans.append(
+                        TelemetryEventRecord(
+                            execution_id=exec_id,
+                            correlation_id=request_id or result.trace_id,
+                            complaint_id=complaint_id,
+                            span_id=f"{exec_id}:policy",
+                            component_id="deterministic_policy_engine",
+                            component_type="policy_engine",
+                            event_type="policy_evaluated",
+                            status="completed",
+                            provider_name="internal",
+                            model_name=policy_decision.policy_version,
+                            output_summary={
+                                "requires_human_review": policy_decision.requires_human_review,
+                                "selected_department": (
+                                    policy_decision.selected_department.department_code
+                                    if policy_decision.selected_department is not None
+                                    else None
+                                ),
+                                "reasons": list(policy_decision.decision_reasons),
+                            },
+                            started_at=now,
+                            completed_at=now,
+                            created_at=now,
+                        )
+                    )
+                await self._observability.record_spans(spans)
+            except Exception as exc:
+                _ai_service_logger.warning(
+                    "AI observability span persistence skipped safely",
+                    extra={"context": {"error_type": type(exc).__name__}},
+                )
         _ai_service_logger.info(
             "AI triage completed",
             extra={

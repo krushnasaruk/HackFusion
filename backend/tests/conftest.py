@@ -48,6 +48,7 @@ from app.infrastructure.phase8_repository import (
 )
 from app.infrastructure.policy_repository import InMemoryPolicyRepository
 from app.infrastructure.prediction_repository import InMemoryPredictionRepository
+from app.infrastructure.telemetry_repository import InMemoryTelemetryRepository
 from app.interfaces.auth import AuthVerifier
 from app.interfaces.database import DatabaseHealthResult, DatabaseProbe
 from app.main import create_app
@@ -70,6 +71,7 @@ from app.realtime.broker import RealtimeEventBroker
 from app.services.complaint_service import ComplaintService
 from app.services.complaint_workflow_service import ComplaintWorkflowService
 from app.services.master_data_service import MasterDataService
+from app.services.observability_service import ObservabilityService
 from app.services.policy_service import PolicyService
 
 
@@ -187,6 +189,12 @@ def make_test_container(
     )
     transaction_manager = NoOpTransactionManager()
     realtime_broker = RealtimeEventBroker(clock=resolved_clock)
+    telemetry_repository = InMemoryTelemetryRepository()
+    observability_service = ObservabilityService(
+        telemetry_repo=telemetry_repository,
+        settings=settings,
+        clock=resolved_clock,
+    )
     whatsapp_transport = MockWhatsAppTransport()
     senders: dict[NotificationChannel, ExternalNotificationSender] = {
         NotificationChannel.IN_APP: InAppNotificationSender(),
@@ -383,6 +391,8 @@ def make_test_container(
         audit_sink=audit_sink,
         observability_tracer=observability_tracer,
         ops_tracker=ops_tracker,
+        telemetry_repository=telemetry_repository,
+        observability_service=observability_service,
         auth_verifier=resolved_verifier,
         category_repository=category_repository,
         complaint_repository=complaint_repository,

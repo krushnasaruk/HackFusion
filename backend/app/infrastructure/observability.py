@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -27,12 +28,36 @@ _BLOCKED_TRACE_ATTRS: frozenset[str] = frozenset(
 )
 
 
+_SENSITIVE_ERROR_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]+"), "Bearer [REDACTED]"),
+    (re.compile(r"(?i)postgres(?:ql)?://[^\s\"']+"), "postgresql://[REDACTED]"),
+    (
+        re.compile(
+            r"(?i)(password|passwd|secret|token|api_key|apikey)\s*[=:]\s*[^\s,;\"']+"
+        ),
+        r"\1=[REDACTED]",
+    ),
+    (re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"), "[REDACTED_EMAIL]"),
+    (re.compile(r"(?<!\w)(?:\+?\d[\d\-\s]{7,}\d)(?!\w)"), "[REDACTED_PHONE]"),
+)
+
+
 def sanitize_trace_attributes(attributes: Mapping[str, Any] | None) -> dict[str, Any]:
     """Redact secrets/PII and drop raw grievance narratives from trace attributes."""
     redacted = redact_sensitive_fields(attributes or {})
     for key in _BLOCKED_TRACE_ATTRS:
         redacted.pop(key, None)
     return redacted
+
+
+def sanitize_error_detail(detail: str | None, *, max_length: int = 255) -> str | None:
+    """Redact credentials, URLs, emails, and phones from span error details."""
+    if not detail:
+        return None
+    cleaned = " ".join(detail.replace("\r", " ").replace("\n", " ").split())
+    for pattern, replacement in _SENSITIVE_ERROR_PATTERNS:
+        cleaned = pattern.sub(replacement, cleaned)
+    return cleaned[:max_length]
 
 
 @dataclass(frozen=True, slots=True)

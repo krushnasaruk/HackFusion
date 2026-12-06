@@ -1160,3 +1160,54 @@ worker_heartbeats_table = Table(
     CheckConstraint("char_length(btrim(worker_name)) > 0", name="worker_name_nonempty"),
     CheckConstraint("iterations >= 0", name="iterations_nonneg"),
 )
+
+# --- Phase 10: AI Operations & Neural Network Observatory Execution Traces ---
+
+ai_execution_traces_table = Table(
+    "ai_execution_traces",
+    metadata,
+    Column("event_id", PGUUID(as_uuid=True), primary_key=True, default=uuid4),
+    Column("execution_id", String(64), nullable=False),
+    Column("correlation_id", String(64), nullable=True),
+    Column("complaint_id", String(16), nullable=True),
+    Column("span_id", String(64), nullable=True),
+    Column("parent_span_id", String(64), nullable=True),
+    Column("component_id", String(64), nullable=False),
+    Column("component_type", String(32), nullable=False),
+    Column("event_type", String(64), nullable=False),
+    Column("status", String(24), nullable=False),
+    Column("provider_name", String(64), nullable=True),
+    Column("model_name", String(128), nullable=True),
+    Column("latency_ms", Float, nullable=True),
+    Column("prompt_tokens", Integer, nullable=True),
+    Column("completion_tokens", Integer, nullable=True),
+    Column("total_tokens", Integer, nullable=True),
+    Column("input_summary", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("output_summary", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("error_code", String(64), nullable=True),
+    Column("error_detail", String(255), nullable=True),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("completed_at", DateTime(timezone=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("char_length(btrim(execution_id)) > 0", name="exec_id_nonempty"),
+    CheckConstraint("char_length(btrim(component_id)) > 0", name="comp_id_nonempty"),
+    CheckConstraint(
+        "status IN ('running', 'completed', 'failed', 'skipped', 'awaiting_human')",
+        name="valid_exec_status",
+    ),
+)
+
+Index(
+    "ix_ai_exec_traces_execution_id",
+    ai_execution_traces_table.c.execution_id,
+    ai_execution_traces_table.c.started_at,
+)
+Index(
+    "ix_ai_exec_traces_complaint_id",
+    ai_execution_traces_table.c.complaint_id,
+    desc(ai_execution_traces_table.c.created_at),
+)
+Index(
+    "ix_ai_exec_traces_created_at",
+    desc(ai_execution_traces_table.c.created_at),
+)

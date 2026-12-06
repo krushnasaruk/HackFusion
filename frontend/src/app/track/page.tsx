@@ -47,6 +47,15 @@ export default function CitizenTrackingListPage() {
         </div>
       )}
 
+      <div className="flex justify-end mb-4">
+        <Link
+          href="/track/new"
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+        >
+          + Submit New Grievance
+        </Link>
+      </div>
+
       {loading ? (
         <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
           Loading your grievances...

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
-import { RiskBadge } from "@/components/StatusBadge";
+import { RiskBadge, StatusBadge } from "@/components/StatusBadge";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -10,6 +11,7 @@ import {
   ModelDriftReport,
   OperationalStatus,
   ProactiveRecommendation,
+  StaffComplaintListItem,
   TrendItem,
 } from "@/lib/types";
 
@@ -18,6 +20,8 @@ export default function SupervisorCommandPage() {
   const [departments, setDepartments] = useState<DepartmentAnalyticsItem[]>([]);
   const [trends, setTrends] = useState<TrendItem[]>([]);
   const [recs, setRecs] = useState<ProactiveRecommendation[]>([]);
+  const [queueItems, setQueueItems] = useState<StaffComplaintListItem[]>([]);
+  const [assignInputs, setAssignInputs] = useState<Record<string, { dept: string; officer: string }>>({});
   const [drift, setDrift] = useState<ModelDriftReport | null>(null);
   const [ops, setOps] = useState<OperationalStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -29,7 +33,7 @@ export default function SupervisorCommandPage() {
     setLoading(true);
     setError(null);
     try {
-      const [deptRes, trendRes, recRes, driftRes, opsRes] = await Promise.all([
+      const [deptRes, trendRes, recRes, driftRes, opsRes, queueRes] = await Promise.all([
         apiFetch<{ departments: DepartmentAnalyticsItem[] }>("/analytics/departments", {
           token: session.accessToken,
           onUnauthorized: logout,
@@ -50,12 +54,17 @@ export default function SupervisorCommandPage() {
           token: session.accessToken,
           onUnauthorized: logout,
         }),
+        apiFetch<{ items: StaffComplaintListItem[] }>("/staff/complaints?limit=15", {
+          token: session.accessToken,
+          onUnauthorized: logout,
+        }),
       ]);
       setDepartments(deptRes.departments);
       setTrends(trendRes.trends);
       setRecs(recRes.items);
       setDrift(driftRes);
       setOps(opsRes);
+      setQueueItems(queueRes.items);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load supervisor analytics.");
     } finally {
@@ -313,6 +322,121 @@ export default function SupervisorCommandPage() {
               </ul>
             )}
           </div>
+        </section>
+
+        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Department Queue &amp; Reassignment Control
+              </h2>
+              <p className="text-xs text-slate-500">
+                Assign unassigned complaints or reassign cases across officers within your authorized scope.
+              </p>
+            </div>
+            <Link
+              href="/dashboard/complaints"
+              className="text-xs font-semibold text-sky-700 hover:underline"
+            >
+              Open Full Queue &rarr;
+            </Link>
+          </div>
+          {queueItems.length === 0 ? (
+            <p className="text-xs text-slate-500">No complaints currently in queue.</p>
+          ) : (
+            <div className="space-y-2">
+              {queueItems.slice(0, 8).map((item) => {
+                const draft = assignInputs[item.complaint_id] || {
+                  dept: item.assigned_department_code || "",
+                  officer: item.assigned_officer_id || "",
+                };
+                return (
+                  <div
+                    key={item.complaint_id}
+                    className="p-3 rounded-lg border border-slate-200 bg-slate-50 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/dashboard/complaints/${item.complaint_id}`}
+                          className="font-mono font-bold text-sky-700 hover:underline"
+                        >
+                          {item.complaint_id}
+                        </Link>
+                        <StatusBadge value={item.status} />
+                        {item.sla_risk_level && <RiskBadge value={item.sla_risk_level} />}
+                        {item.requires_human_review && (
+                          <span className="px-2 py-0.5 rounded bg-violet-100 text-violet-800 font-semibold">
+                            Human Review
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-slate-600">
+                        Category: {item.category_code} &bull; Dept:{" "}
+                        {item.assigned_department_code || "Unassigned"} &bull; Officer:{" "}
+                        {item.assigned_officer_id || "Unassigned"}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={draft.dept}
+                        onChange={(e) =>
+                          setAssignInputs((prev) => ({
+                            ...prev,
+                            [item.complaint_id]: { ...draft, dept: e.target.value },
+                          }))
+                        }
+                        placeholder="Dept code"
+                        className="w-28 rounded border border-slate-300 bg-white px-2 py-1"
+                      />
+                      <input
+                        type="text"
+                        value={draft.officer}
+                        onChange={(e) =>
+                          setAssignInputs((prev) => ({
+                            ...prev,
+                            [item.complaint_id]: { ...draft, officer: e.target.value },
+                          }))
+                        }
+                        placeholder="Officer ID"
+                        className="w-28 rounded border border-slate-300 bg-white px-2 py-1"
+                      />
+                      <button
+                        type="button"
+                        disabled={submitting || !draft.dept.trim()}
+                        onClick={() => {
+                          if (!session?.accessToken) return;
+                          setSubmitting(true);
+                          setError(null);
+                          void apiFetch(`/complaints/${item.complaint_id}/assign`, {
+                            method: "POST",
+                            token: session.accessToken,
+                            body: {
+                              department_code: draft.dept.trim(),
+                              officer_id: draft.officer.trim() || null,
+                              reason: `Supervisor assignment by ${session.actorId}`,
+                            },
+                            onUnauthorized: logout,
+                          })
+                            .then(() => loadSupervisorData())
+                            .catch((err) => {
+                              setError(
+                                err instanceof ApiError ? err.message : "Failed to assign complaint.",
+                              );
+                            })
+                            .finally(() => setSubmitting(false));
+                        }}
+                        className="rounded bg-slate-900 text-white px-3 py-1 font-semibold disabled:opacity-50"
+                      >
+                        Assign
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       </div>
     </AppShell>

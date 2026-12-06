@@ -21,6 +21,7 @@ from app.api.v1.master_data import (
 )
 from app.api.v1.meta import router as meta_router
 from app.api.v1.notifications import router as notifications_router
+from app.api.v1.observability import router as observability_router
 from app.api.v1.ops import router as ops_router
 from app.api.v1.policy import router as policy_router
 from app.api.v1.prediction import analytics_router, recommendations_router
@@ -50,5 +51,6 @@ router.include_router(recommendations_router)
 router.include_router(notifications_router)
 router.include_router(realtime_router)
 router.include_router(ops_router)
+router.include_router(observability_router)
 router.include_router(build_telegram_webhook_router())
 router.include_router(build_whatsapp_webhook_router())
