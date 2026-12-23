@@ -19,6 +19,7 @@ class ServiceMetaResponse(BaseModel):
     supported_languages: list[Language]
     complaint_id_format: str
     observability_enabled: bool
+    demo_mode_available: bool = False
     timestamp: datetime
 
 

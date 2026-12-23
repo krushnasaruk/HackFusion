@@ -26,6 +26,7 @@ class ComplaintCreateRequest(BaseModel):
     confirmed_by_submitter: bool
     idempotency_key: str | None = Field(default=None, max_length=128)
     ai_decision_id: str | None = Field(default=None, max_length=64)
+    classification_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     original_message: str | None = Field(default=None, max_length=5000)
 
 

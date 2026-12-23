@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from app.interfaces.clock import Clock
 from app.interfaces.complaint import ComplaintRepository
 from app.interfaces.master_data import MasterDataRepository
 from app.interfaces.observability import ObservabilityTracer
-from app.interfaces.prediction import PredictionRepository
+from app.interfaces.prediction import ComplaintPolicyContext, PredictionRepository
 from app.models.audit import AuditEntry
 from app.models.complaint import ComplaintRecord
 from app.models.enums import ActorType, ComplaintStatus, UrgencyLevel
@@ -140,8 +141,15 @@ class SLAPredictionService:
         complaint: ComplaintRecord,
         *,
         explicit_department: str | None,
+        policy_ctx_override: ComplaintPolicyContext | None = None,
+        has_policy_override: bool = False,
+        category_cache: dict[str, tuple[Any, Sequence[Any]]] | None = None,
     ) -> tuple[str | None, float, str | None, str | None, bool, bool]:
-        policy_ctx = await self._pred_repo.get_complaint_policy_context(complaint.complaint_id)
+        policy_ctx = (
+            policy_ctx_override
+            if has_policy_override
+            else await self._pred_repo.get_complaint_policy_context(complaint.complaint_id)
+        )
         dept_code = (
             explicit_department.strip().lower()
             if explicit_department and explicit_department.strip()
@@ -164,20 +172,28 @@ class SLAPredictionService:
 
         cat_norm = complaint.category_code.strip().lower()
         if configured_sla is None and self._master_repo is not None:
-            try:
-                cat_rec = await self._master_repo.get_grievance_category(cat_norm, active_only=True)
-            except ValueError:
-                cat_rec = None
+            if category_cache is not None and cat_norm in category_cache:
+                cat_rec, cached_pairs = category_cache[cat_norm]
+            else:
+                try:
+                    cat_rec = await self._master_repo.get_grievance_category(
+                        cat_norm, active_only=True
+                    )
+                except ValueError:
+                    cat_rec = None
+                cached_pairs = (
+                    await self._master_repo.list_mappings_for_category(cat_rec.id, active_only=True)
+                    if cat_rec is not None
+                    else ()
+                )
+                if category_cache is not None:
+                    category_cache[cat_norm] = (cat_rec, cached_pairs)
             if cat_rec is not None:
                 configured_sla = cat_rec.default_sla_days
                 sensitive = sensitive or cat_rec.is_sensitive
                 requires_hr = requires_hr or cat_rec.requires_human_review
-                if dept_code is None:
-                    pairs = await self._master_repo.list_mappings_for_category(
-                        cat_rec.id, active_only=True
-                    )
-                    if pairs:
-                        dept_code = pairs[0][1].department_code
+                if dept_code is None and cached_pairs:
+                    dept_code = cached_pairs[0][1].department_code
 
         if dept_code is None:
             dept_code = SYNTHETIC_CATEGORY_DEPARTMENT.get(cat_norm)
@@ -339,6 +355,45 @@ class SLAPredictionService:
         all_complaints = await self._pred_repo.list_all_complaints(limit=2000)
         inc_counts = await self._pred_repo.get_complaint_incident_counts()
 
+        record = self._score_complaint_from_prefetched(
+            complaint=complaint,
+            cleaned_id=cleaned_id,
+            actor_id=actor_id,
+            now=now,
+            bundle=bundle,
+            hist_cases=hist_cases,
+            all_complaints=all_complaints,
+            inc_counts=inc_counts,
+            resolved_dept=resolved_dept,
+            sla_days=sla_days,
+            eff_juris=eff_juris,
+            eff_taluka=eff_taluka,
+            is_sensitive_policy=is_sensitive_policy,
+            elapsed_days=elapsed_days,
+            is_already_overdue=is_already_overdue,
+        )
+        await self._record_prediction_audit_and_trace(record, actor_id, persist, request_id)
+        return record
+
+    def _score_complaint_from_prefetched(
+        self,
+        *,
+        complaint: ComplaintRecord,
+        cleaned_id: str,
+        actor_id: str,
+        now: datetime,
+        bundle: Any,
+        hist_cases: Sequence[HistoricalCaseRecord],
+        all_complaints: Sequence[ComplaintRecord],
+        inc_counts: Mapping[str, int],
+        resolved_dept: str | None,
+        sla_days: float,
+        eff_juris: str | None,
+        eff_taluka: str | None,
+        is_sensitive_policy: bool,
+        elapsed_days: float,
+        is_already_overdue: bool,
+    ) -> SLAPredictionRecord:
         open_statuses = {ComplaintStatus.AWAITING_REVIEW, ComplaintStatus.UNDER_REVIEW}
         active_backlog = 0
         for comp_item in all_complaints:
@@ -371,7 +426,6 @@ class SLAPredictionService:
             fallback_sla_days=self._settings.prediction_default_sla_days,
         )
 
-        # Insufficient historical evidence guard (Scenario D & cold-start departments).
         min_req = self._settings.prediction_min_historical_samples
         cat_n = max(
             snapshot.historical_category_sample_count,
@@ -390,7 +444,7 @@ class SLAPredictionService:
                 f"Insufficient historical data for department '{resolved_dept}' "
                 f"(observed {dept_n} resolved cases; minimum {min_req} required)."
             )
-            record = SLAPredictionRecord(
+            return SLAPredictionRecord(
                 id=uuid4(),
                 complaint_id=cleaned_id,
                 model_version=bundle.model_version,
@@ -406,15 +460,13 @@ class SLAPredictionService:
                 requested_by_actor_id=mask_identifier(actor_id),
                 prediction_timestamp=now,
             )
-            await self._record_prediction_audit_and_trace(record, actor_id, persist, request_id)
-            return record
 
         if cat_n < min_req:
             insufficient_reason = (
                 f"Insufficient historical data for category '{obs.category_code}' "
                 f"(observed {cat_n} resolved cases; minimum {min_req} required)."
             )
-            record = SLAPredictionRecord(
+            return SLAPredictionRecord(
                 id=uuid4(),
                 complaint_id=cleaned_id,
                 model_version=bundle.model_version,
@@ -430,12 +482,8 @@ class SLAPredictionService:
                 requested_by_actor_id=mask_identifier(actor_id),
                 prediction_timestamp=now,
             )
-            await self._record_prediction_audit_and_trace(record, actor_id, persist, request_id)
-            return record
 
         ml_days, ml_prob = bundle.predict_single(snapshot.to_model_features())
-
-        # Incorporate bounded queue & age pressure while keeping model output central.
         backlog_excess = max(0, snapshot.department_open_backlog - 12)
         backlog_day_adj = min(3.0, backlog_excess * 0.14)
         pred_days = round(
@@ -467,7 +515,7 @@ class SLAPredictionService:
             sensitive_policy=is_sensitive_policy,
         )
 
-        record = SLAPredictionRecord(
+        return SLAPredictionRecord(
             id=uuid4(),
             complaint_id=cleaned_id,
             model_version=bundle.model_version,
@@ -489,8 +537,120 @@ class SLAPredictionService:
             requested_by_actor_id=mask_identifier(actor_id),
             prediction_timestamp=now,
         )
-        await self._record_prediction_audit_and_trace(record, actor_id, persist, request_id)
-        return record
+
+    async def predict_for_complaints_batch(
+        self,
+        complaints: Sequence[ComplaintRecord],
+        *,
+        actor_id: str,
+        policy_decisions_by_cid: Mapping[str, Sequence[Any]] | None = None,
+        all_complaints_cache: Sequence[ComplaintRecord] | None = None,
+    ) -> dict[str, SLAPredictionRecord]:
+        """Compute non-persisted SLA predictions for many complaints with O(1) prefetch queries."""
+        if not complaints:
+            return {}
+        now = self._clock.now_utc()
+        bundle: Any = None
+        unavailable_reason: str | None = None
+        if not self._settings.prediction_enabled:
+            unavailable_reason = "Predictive intelligence is disabled via configuration."
+        else:
+            try:
+                bundle = self._registry.load_active_bundle()
+            except ServiceUnavailableError as exc:
+                unavailable_reason = exc.message
+
+        hist_cases: Sequence[HistoricalCaseRecord] = ()
+        all_complaints: Sequence[ComplaintRecord] = ()
+        inc_counts: Mapping[str, int] = {}
+        if unavailable_reason is None:
+            hist_cases = await self._pred_repo.list_all_historical_cases(limit=5000)
+            all_complaints = (
+                tuple(all_complaints_cache)
+                if all_complaints_cache is not None
+                else await self._pred_repo.list_all_complaints(limit=2000)
+            )
+            inc_counts = await self._pred_repo.get_complaint_incident_counts()
+
+        cat_cache: dict[str, tuple[Any, Sequence[Any]]] = {}
+        unresolved_statuses = {
+            ComplaintStatus.AWAITING_REVIEW,
+            ComplaintStatus.UNDER_REVIEW,
+            ComplaintStatus.CLARIFICATION_REQUESTED,
+            ComplaintStatus.RESOLUTION_PROPOSED,
+            ComplaintStatus.REOPENED,
+        }
+        results: dict[str, SLAPredictionRecord] = {}
+        for comp in complaints:
+            cid = comp.complaint_id
+            policy_ctx_override: ComplaintPolicyContext | None = None
+            has_policy_override = False
+            if policy_decisions_by_cid is not None and cid in policy_decisions_by_cid:
+                has_policy_override = True
+                decs = policy_decisions_by_cid[cid]
+                if decs:
+                    latest = decs[-1]
+                    policy_ctx_override = ComplaintPolicyContext(
+                        sla_days=getattr(latest, "sla_days", None),
+                        department_code=(
+                            latest.selected_department.department_code
+                            if getattr(latest, "selected_department", None) is not None
+                            else None
+                        ),
+                        jurisdiction=None,
+                        taluka=None,
+                        sensitive=bool(getattr(latest, "sensitive", False)),
+                        requires_human_review=bool(getattr(latest, "requires_human_review", False)),
+                    )
+            resolved_dept, sla_days, pol_j, pol_t, is_sens, _ = (
+                await self._resolve_department_and_sla(
+                    comp,
+                    explicit_department=comp.assigned_department_code,
+                    policy_ctx_override=policy_ctx_override,
+                    has_policy_override=has_policy_override,
+                    category_cache=cat_cache,
+                )
+            )
+            elapsed_days = max(
+                0.0,
+                (_ensure_utc(now) - _ensure_utc(comp.created_at)).total_seconds() / 86400.0,
+            )
+            is_overdue = (comp.status in unresolved_statuses) and elapsed_days > sla_days
+            if unavailable_reason is not None:
+                results[cid] = SLAPredictionRecord(
+                    id=uuid4(),
+                    complaint_id=cid,
+                    model_version=self._registry.active_version,
+                    feature_schema_version=FEATURE_SCHEMA_VERSION,
+                    prediction_status=PredictionStatus.UNAVAILABLE,
+                    is_experimental=True,
+                    is_already_overdue=is_overdue,
+                    sla_target_days=sla_days,
+                    risk_level=RiskLevel.INSUFFICIENT_EVIDENCE,
+                    contributing_factors=(unavailable_reason,),
+                    insufficient_data_reason=unavailable_reason,
+                    requested_by_actor_id=mask_identifier(actor_id),
+                    prediction_timestamp=now,
+                )
+            else:
+                results[cid] = self._score_complaint_from_prefetched(
+                    complaint=comp,
+                    cleaned_id=cid,
+                    actor_id=actor_id,
+                    now=now,
+                    bundle=bundle,
+                    hist_cases=hist_cases,
+                    all_complaints=all_complaints,
+                    inc_counts=inc_counts,
+                    resolved_dept=resolved_dept,
+                    sla_days=sla_days,
+                    eff_juris=pol_j,
+                    eff_taluka=pol_t,
+                    is_sensitive_policy=is_sens,
+                    elapsed_days=elapsed_days,
+                    is_already_overdue=is_overdue,
+                )
+        return results
 
     async def _record_prediction_audit_and_trace(
         self,
@@ -572,12 +732,13 @@ class SLAPredictionService:
         insufficient_cnt = 0
         items: list[SLAAnalyticsItem] = []
 
+        batch_preds = await self.predict_for_complaints_batch(
+            active,
+            actor_id=actor_id,
+            all_complaints_cache=complaints,
+        )
         for comp in active:
-            pred = await self.predict_for_complaint(
-                comp.complaint_id,
-                actor_id=actor_id,
-                persist=False,
-            )
+            pred = batch_preds[comp.complaint_id]
             sla_days = pred.sla_target_days or float(self._settings.prediction_default_sla_days)
             elapsed = max(
                 0.0, (_ensure_utc(now) - _ensure_utc(comp.created_at)).total_seconds() / 86400.0

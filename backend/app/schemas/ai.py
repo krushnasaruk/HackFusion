@@ -173,3 +173,16 @@ class AITriageResponse(BaseModel):
             complaint_created=False,
             created_at=result.created_at,
         )
+
+
+class VoiceTranscribeResponse(BaseModel):
+    """Response for voice-to-text transcription plus advisory AI triage draft."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    transcript: str
+    detected_language: Language | None = None
+    provider_name: str
+    is_mock: bool = False
+    duration_seconds: float | None = None
+    triage_draft: AITriageResponse | None = None

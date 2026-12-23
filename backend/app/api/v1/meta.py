@@ -16,7 +16,7 @@ from app.core.config import Settings
 from app.core.security import ActorContext, mask_identifier
 from app.interfaces.clock import Clock
 from app.interfaces.observability import ObservabilityTracer
-from app.models.enums import Language, Role
+from app.models.enums import Environment, Language, Role
 from app.models.ids import COMPLAINT_ID_FORMAT_SPEC
 from app.schemas.system import ActorContextResponse, ServiceMetaResponse
 
@@ -38,6 +38,10 @@ async def get_service_metadata(
         supported_languages=[Language.EN, Language.HI, Language.MR],
         complaint_id_format=COMPLAINT_ID_FORMAT_SPEC,
         observability_enabled=tracer.is_enabled(),
+        demo_mode_available=(
+            settings.environment != Environment.PRODUCTION
+            and settings.auth_demo_accounts_enabled
+        ),
         timestamp=clock.now_utc(),
     )
 

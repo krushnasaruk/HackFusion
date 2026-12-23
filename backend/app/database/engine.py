@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import Protocol
 
+import asyncpg  # type: ignore[import-untyped]
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
@@ -189,7 +190,13 @@ class DatabaseManager:
             callbacks = new_frames[0]
         except ServiceUnavailableError:
             raise
-        except (SQLAlchemyError, OSError, TimeoutError) as exc:
+        except (
+            SQLAlchemyError,
+            asyncpg.PostgresError,
+            asyncpg.InterfaceError,
+            OSError,
+            TimeoutError,
+        ) as exc:
             _db_logger.error(
                 "Database transaction failed",
                 extra={"context": {"error_type": type(exc).__name__}},
@@ -217,7 +224,13 @@ class DatabaseManager:
                 yield session, True
         except ServiceUnavailableError:
             raise
-        except (SQLAlchemyError, OSError, TimeoutError) as exc:
+        except (
+            SQLAlchemyError,
+            asyncpg.PostgresError,
+            asyncpg.InterfaceError,
+            OSError,
+            TimeoutError,
+        ) as exc:
             _db_logger.error(
                 "Database session failed",
                 extra={"context": {"error_type": type(exc).__name__}},

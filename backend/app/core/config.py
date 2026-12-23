@@ -173,6 +173,22 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str | None = Field(default=None, max_length=255)
 
+    # Phase 11: Outbound department webhooks, Voice STT, and Sentiment analysis.
+    department_webhook_enabled: bool = True
+    department_webhook_timeout_seconds: float = Field(default=5.0, gt=0.0, le=30.0)
+    department_webhook_max_retries: int = Field(default=3, ge=1, le=10)
+    department_webhook_allow_test_local: bool = False
+
+    stt_provider: Literal["mock", "openai", "disabled"] = "mock"
+    stt_api_key: SecretStr | None = None
+    stt_base_url: str = Field(default="https://api.openai.com/v1", max_length=255)
+    stt_model: str = Field(default="whisper-1", min_length=1, max_length=64)
+    stt_max_file_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=25 * 1024 * 1024)
+    stt_max_duration_seconds: int = Field(default=180, ge=5, le=600)
+
+    sentiment_enabled: bool = True
+    sentiment_provider: Literal["lexicon", "disabled"] = "lexicon"
+
     # Phase 9: Hardening — proxy trust, citizen verification, webhook caps & model checksum pin.
     trust_proxy_headers: bool = False
     trusted_proxy_ips: list[str] = Field(default_factory=lambda: ["127.0.0.1", "::1"])
@@ -381,6 +397,10 @@ class Settings(BaseSettings):
                 raise ValueError("POLICY_DEFAULT_HUMAN_REVIEW cannot be disabled in production.")
             if self.auth_demo_accounts_enabled:
                 raise ValueError("AUTH_DEMO_ACCOUNTS_ENABLED cannot be enabled in production.")
+            if self.department_webhook_allow_test_local:
+                raise ValueError(
+                    "DEPARTMENT_WEBHOOK_ALLOW_TEST_LOCAL cannot be enabled in production."
+                )
             if not self.whatsapp_webhook_signature_required:
                 raise ValueError(
                     "WHATSAPP_WEBHOOK_SIGNATURE_REQUIRED cannot be disabled in production."

@@ -15,6 +15,7 @@ from app.api.dependencies import (
     get_citizen_challenge_repository,
     get_clock,
     get_complaint_repository,
+    get_master_data_service,
     get_notification_service,
 )
 from app.core.config import Settings
@@ -41,8 +42,10 @@ from app.schemas.phase8 import (
     CitizenChallengeRequest,
     CitizenChallengeResponse,
     CitizenTrackAuthRequest,
+    DemoDepartmentAuthRequest,
     StaffLoginRequest,
 )
+from app.services.master_data_service import MasterDataService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -76,6 +79,12 @@ _DEV_STAFF_DIRECTORY: dict[str, tuple[str, Role, str | None, tuple[str, ...]]] =
         Role.ADMIN,
         None,
         ("complaints:read", "complaints:manage", "admin:all", "ops:read"),
+    ),
+    "student": (
+        "STU-WEB-01",
+        Role.STUDENT,
+        None,
+        ("complaints:read", "complaints:respond", "notifications:read"),
     ),
 }
 
@@ -134,6 +143,8 @@ async def staff_login(
         now=clock.now_utc(),
         department_code=dept_code,
         scopes=scopes,
+        channel="web" if role == Role.STUDENT else None,
+        channel_user_ref=actor_id if role == Role.STUDENT else None,
     )
     return AuthTokenResponse(
         access_token=token,
@@ -141,6 +152,94 @@ async def staff_login(
         actor_id=actor_id,
         role=role,
         department_code=dept_code,
+        scopes=list(scopes),
+    )
+
+
+@router.get("/demo-departments")
+async def list_demo_departments(
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    master_service: Annotated[MasterDataService, Depends(get_master_data_service)],
+) -> dict[str, list[dict[str, str]]]:
+    """List active departments for non-production demo mode selection."""
+    if settings.environment == Environment.PRODUCTION or not settings.auth_demo_accounts_enabled:
+        raise AuthenticationError(
+            "Demo department selector is disabled in this environment.",
+            code="interactive_login_disabled",
+        )
+    res = await master_service.list_departments(include_inactive=False, limit=100, offset=0)
+    return {
+        "items": [
+            {
+                "department_code": d.department_code,
+                "department_name": d.department_name,
+            }
+            for d in res.items
+        ]
+    }
+
+
+@router.post("/demo-department", response_model=AuthTokenResponse)
+async def demo_department_login(
+    payload: DemoDepartmentAuthRequest,
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> AuthTokenResponse:
+    """Issue a signed JWT for prototype department dashboard demo mode (non-production only)."""
+    signing_secret = _require_signing_secret(settings)
+    if settings.environment == Environment.PRODUCTION or not settings.auth_demo_accounts_enabled:
+        raise AuthenticationError(
+            "Demo department mode is disabled in this environment.",
+            code="interactive_login_disabled",
+        )
+
+    role_map: dict[str, tuple[Role, tuple[str, ...]]] = {
+        "officer": (
+            Role.OFFICER,
+            ("complaints:read", "complaints:triage", "complaints:manage"),
+        ),
+        "supervisor": (
+            Role.SUPERVISOR,
+            (
+                "complaints:read",
+                "complaints:manage",
+                "supervisor:review",
+                "analytics:read",
+                "ops:read",
+            ),
+        ),
+        "admin": (
+            Role.ADMIN,
+            ("complaints:read", "complaints:manage", "admin:all", "ops:read"),
+        ),
+    }
+    role_enum, scopes = role_map[payload.role]
+    dept_clean = (
+        payload.department_code.strip().lower()
+        if payload.department_code and payload.department_code.strip() and role_enum != Role.ADMIN
+        else None
+    )
+    actor_id = (
+        f"DEMO-{role_enum.value.upper()}-{dept_clean.upper()}"
+        if dept_clean
+        else f"DEMO-{role_enum.value.upper()}"
+    )
+    token = create_signed_token(
+        actor_id=actor_id,
+        role=role_enum,
+        signing_secret=signing_secret,
+        issuer=settings.auth_issuer,
+        ttl_seconds=settings.auth_token_ttl_seconds,
+        now=clock.now_utc(),
+        department_code=dept_clean,
+        scopes=scopes,
+    )
+    return AuthTokenResponse(
+        access_token=token,
+        expires_in=settings.auth_token_ttl_seconds,
+        actor_id=actor_id,
+        role=role_enum,
+        department_code=dept_clean,
         scopes=list(scopes),
     )
 

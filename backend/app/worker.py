@@ -20,6 +20,7 @@ _worker_logger = logging.getLogger(f"{APP_LOGGER_NAME}.worker")
 async def run_worker_iteration(container: ServiceContainer) -> dict[str, int]:
     """Execute one deterministic background sweep iteration (reusable in tests and daemon)."""
     retried = await container.notification_service.retry_pending_notifications(limit=50)
+    wh_retried = await container.department_webhook_dispatcher.retry_due_deliveries(limit=50)
     refreshed_recs = await container.prioritization_service.refresh_recommendations(
         actor_id="background_worker",
     )
@@ -46,6 +47,7 @@ async def run_worker_iteration(container: ServiceContainer) -> dict[str, int]:
     )
     return {
         "notifications_retried": retried,
+        "department_webhooks_retried": wh_retried,
         "recommendations_refreshed": len(refreshed_recs),
         "traces_flushed": flushed_traces,
     }
