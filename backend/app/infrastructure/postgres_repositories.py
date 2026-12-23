@@ -34,7 +34,15 @@ from app.database.tables import (
 )
 from app.models.audit import AuditEntry
 from app.models.complaint import CategoryOption, ComplaintRecord
-from app.models.enums import ActorType, Channel, ComplaintStatus, Language, UrgencyLevel
+from app.models.enums import (
+    ActorType,
+    Channel,
+    ComplaintStatus,
+    Language,
+    RoutingStatus,
+    SentimentLabel,
+    UrgencyLevel,
+)
 
 _repo_logger = logging.getLogger(f"{APP_LOGGER_NAME}.repositories")
 
@@ -140,6 +148,35 @@ def _row_to_complaint(row: RowMapping) -> ComplaintRecord:
         last_dispute_reason=(
             str(row["last_dispute_reason"]) if row.get("last_dispute_reason") is not None else None
         ),
+        sentiment_label=(
+            SentimentLabel(str(row["sentiment_label"]))
+            if row.get("sentiment_label") is not None
+            else None
+        ),
+        sentiment_confidence=(
+            float(row["sentiment_confidence"])
+            if row.get("sentiment_confidence") is not None
+            else None
+        ),
+        sentiment_provider=(
+            str(row["sentiment_provider"]) if row.get("sentiment_provider") is not None else None
+        ),
+        sentiment_analyzed_at=(
+            _to_utc(row["sentiment_analyzed_at"])
+            if row.get("sentiment_analyzed_at") is not None
+            else None
+        ),
+        routing_status=RoutingStatus(
+            str(row["routing_status"])
+            if row.get("routing_status") is not None
+            else RoutingStatus.PENDING_ROUTING.value
+        ),
+        routing_failure_reason=(
+            str(row["routing_failure_reason"])
+            if row.get("routing_failure_reason") is not None
+            else None
+        ),
+        version=int(row["version"]) if row.get("version") is not None else 1,
         created_at=_to_utc(row["created_at"]),
         updated_at=_to_utc(row["updated_at"]),
     )
@@ -312,6 +349,9 @@ class PostgreSQLComplaintRepository:
                         status=record.status.value,
                         confirmed_by_submitter=record.confirmed_by_submitter,
                         submission_idempotency_key=record.idempotency_key,
+                        routing_status=record.routing_status.value,
+                        routing_failure_reason=record.routing_failure_reason,
+                        version=record.version,
                         created_at=record.created_at,
                         updated_at=record.updated_at,
                     )
@@ -477,7 +517,11 @@ class PostgreSQLComplaintRepository:
         stmt = (
             update(complaints_table)
             .where(complaints_table.c.complaint_id == complaint_id)
-            .values(status=new_status.value, updated_at=updated_at.astimezone(UTC))
+            .values(
+                status=new_status.value,
+                updated_at=updated_at.astimezone(UTC),
+                version=complaints_table.c.version + 1,
+            )
             .returning(*complaints_table.c)
         )
         try:
@@ -504,6 +548,8 @@ class PostgreSQLComplaintRepository:
         search: str | None = None,
         category_code: str | None = None,
         assigned_department_code: str | None = None,
+        assigned_officer_id: str | None = None,
+        routing_status: RoutingStatus | None = None,
         status: ComplaintStatus | None = None,
         originating_channel: Channel | None = None,
         created_after: datetime | None = None,
@@ -522,6 +568,10 @@ class PostgreSQLComplaintRepository:
                 complaints_table.c.assigned_department_code
                 == assigned_department_code.strip().lower()
             )
+        if assigned_officer_id and assigned_officer_id.strip():
+            conditions.append(complaints_table.c.assigned_officer_id == assigned_officer_id.strip())
+        if routing_status is not None:
+            conditions.append(complaints_table.c.routing_status == routing_status.value)
         if status is not None:
             conditions.append(complaints_table.c.status == status.value)
         if originating_channel is not None:
@@ -571,22 +621,148 @@ class PostgreSQLComplaintRepository:
         officer_id: str | None,
         new_status: ComplaintStatus,
         assigned_at: datetime,
+        routing_status: RoutingStatus | None = None,
+        routing_failure_reason: str | None = None,
+        expected_version: int | None = None,
     ) -> ComplaintRecord:
-        """Persist assignment metadata and status update atomically."""
+        """Persist assignment metadata and status update atomically under row lock."""
         ts = _to_utc(assigned_at)
-        stmt = (
-            update(complaints_table)
-            .where(complaints_table.c.complaint_id == complaint_id)
-            .values(
-                assigned_department_code=department_code,
-                assigned_officer_id=officer_id,
-                assigned_at=ts,
-                status=new_status.value,
-                updated_at=ts,
+        resolved_routing = routing_status or (
+            RoutingStatus.ASSIGNED
+            if department_code is not None and officer_id is not None
+            else (
+                RoutingStatus.AWAITING_OFFICER
+                if department_code is not None
+                else RoutingStatus.PENDING_ROUTING
             )
-            .returning(*complaints_table.c)
         )
-        return await self._execute_single_update(stmt, complaint_id=complaint_id)
+        lock_stmt = (
+            select(complaints_table.c.version)
+            .where(complaints_table.c.complaint_id == complaint_id)
+            .with_for_update()
+        )
+        try:
+            async with self._db.session_scope() as (session, _):
+                locked = (await session.execute(lock_stmt)).mappings().one_or_none()
+                if locked is None:
+                    raise NotFoundError(f"Complaint '{complaint_id}' was not found.")
+                current_version = int(locked["version"])
+                if expected_version is not None and current_version != expected_version:
+                    raise ConflictError(
+                        "Complaint was modified concurrently; please reload and retry.",
+                        code="concurrent_modification",
+                    )
+                stmt = (
+                    update(complaints_table)
+                    .where(complaints_table.c.complaint_id == complaint_id)
+                    .values(
+                        assigned_department_code=department_code,
+                        assigned_officer_id=officer_id,
+                        assigned_at=(
+                            ts if (department_code is not None or officer_id is not None) else None
+                        ),
+                        status=new_status.value,
+                        routing_status=resolved_routing.value,
+                        routing_failure_reason=routing_failure_reason,
+                        updated_at=ts,
+                        version=current_version + 1,
+                    )
+                    .returning(*complaints_table.c)
+                )
+                row = (await session.execute(stmt)).mappings().one()
+                return _row_to_complaint(row)
+        except (ServiceUnavailableError, NotFoundError, ConflictError):
+            raise
+        except IntegrityError as exc:
+            raise ValidationAppError(
+                "Complaint assignment violated database integrity constraints.",
+                code="assignment_integrity_error",
+            ) from exc
+        except (SQLAlchemyError, OSError, TimeoutError) as exc:
+            _repo_logger.error(
+                "Failed to update complaint assignment in PostgreSQL",
+                extra={"context": {"error_type": type(exc).__name__}},
+            )
+            raise ServiceUnavailableError(
+                "Database service is temporarily unavailable.",
+                code="database_unavailable",
+            ) from exc
+
+    async def reclassify_complaint(
+        self,
+        *,
+        complaint_id: str,
+        category_code: str,
+        category_label: str,
+        department_code: str | None,
+        officer_id: str | None,
+        new_status: ComplaintStatus,
+        routing_status: RoutingStatus,
+        routing_failure_reason: str | None,
+        reclassified_at: datetime,
+        expected_version: int | None = None,
+    ) -> ComplaintRecord:
+        """Persist category reclassification and resulting routing under row lock."""
+        ts = _to_utc(reclassified_at)
+        lock_stmt = (
+            select(complaints_table.c.version)
+            .where(complaints_table.c.complaint_id == complaint_id)
+            .with_for_update()
+        )
+        try:
+            async with self._db.session_scope() as (session, _):
+                locked = (await session.execute(lock_stmt)).mappings().one_or_none()
+                if locked is None:
+                    raise NotFoundError(f"Complaint '{complaint_id}' was not found.")
+                current_version = int(locked["version"])
+                if expected_version is not None and current_version != expected_version:
+                    raise ConflictError(
+                        "Complaint was modified concurrently; please reload and retry.",
+                        code="concurrent_modification",
+                    )
+                stmt = (
+                    update(complaints_table)
+                    .where(complaints_table.c.complaint_id == complaint_id)
+                    .values(
+                        category_code=category_code.strip().lower(),
+                        category_label=category_label.strip(),
+                        assigned_department_code=department_code,
+                        assigned_officer_id=officer_id,
+                        assigned_at=(
+                            ts if (department_code is not None or officer_id is not None) else None
+                        ),
+                        status=new_status.value,
+                        routing_status=routing_status.value,
+                        routing_failure_reason=routing_failure_reason,
+                        updated_at=ts,
+                        version=current_version + 1,
+                    )
+                    .returning(*complaints_table.c)
+                )
+                row = (await session.execute(stmt)).mappings().one()
+                return _row_to_complaint(row)
+        except (ServiceUnavailableError, NotFoundError, ConflictError):
+            raise
+        except IntegrityError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).lower()
+            if "fk_complaints_category_code" in orig_msg:
+                raise ValidationAppError(
+                    f"Unsupported grievance category '{category_code}'.",
+                    code="invalid_category",
+                ) from exc
+            raise ValidationAppError(
+                "Complaint reclassification violated database integrity constraints.",
+                code="reclassification_integrity_error",
+            ) from exc
+        except (SQLAlchemyError, OSError, TimeoutError) as exc:
+            _repo_logger.error(
+                "Failed to reclassify complaint in PostgreSQL",
+                extra={"context": {"error_type": type(exc).__name__}},
+            )
+            raise ServiceUnavailableError(
+                "Database service is temporarily unavailable.",
+                code="database_unavailable",
+            ) from exc
 
     async def propose_resolution(
         self,
@@ -607,6 +783,7 @@ class PostgreSQLComplaintRepository:
                 resolution_proposed_at=ts,
                 status=ComplaintStatus.RESOLUTION_PROPOSED.value,
                 updated_at=ts,
+                version=complaints_table.c.version + 1,
             )
             .returning(*complaints_table.c)
         )
@@ -628,6 +805,7 @@ class PostgreSQLComplaintRepository:
                 status=new_status.value,
                 citizen_resolution_confirmed_at=ts,
                 updated_at=ts,
+                version=complaints_table.c.version + 1,
             )
             .returning(*complaints_table.c)
         )
@@ -651,6 +829,31 @@ class PostgreSQLComplaintRepository:
                 last_disputed_at=ts,
                 last_dispute_reason=reason,
                 updated_at=ts,
+                version=complaints_table.c.version + 1,
+            )
+            .returning(*complaints_table.c)
+        )
+        return await self._execute_single_update(stmt, complaint_id=complaint_id)
+
+    async def update_sentiment(
+        self,
+        *,
+        complaint_id: str,
+        sentiment_label: SentimentLabel,
+        sentiment_confidence: float,
+        sentiment_provider: str,
+        analyzed_at: datetime,
+    ) -> ComplaintRecord:
+        """Persist non-authoritative sentiment metadata on the complaint row."""
+        ts = _to_utc(analyzed_at)
+        stmt = (
+            update(complaints_table)
+            .where(complaints_table.c.complaint_id == complaint_id)
+            .values(
+                sentiment_label=sentiment_label.value,
+                sentiment_confidence=sentiment_confidence,
+                sentiment_provider=sentiment_provider,
+                sentiment_analyzed_at=ts,
             )
             .returning(*complaints_table.c)
         )

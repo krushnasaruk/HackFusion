@@ -133,6 +133,43 @@ class CommunicationVisibility(StrEnum):
     CITIZEN_VISIBLE = "citizen_visible"
 
 
+class SentimentLabel(StrEnum):
+    """Configurable non-authoritative sentiment indicator for staff dashboards."""
+
+    POSITIVE = "positive"
+    NEUTRAL = "neutral"
+    NEGATIVE = "negative"
+    URGENT_DISTRESSED = "urgent_distressed"
+
+
+class WebhookDispatchStatus(StrEnum):
+    """Delivery status for outbound department webhook notifications."""
+
+    PENDING = "pending"
+    DELIVERED = "delivered"
+    FAILED = "failed"
+    RETRY_SCHEDULED = "retry_scheduled"
+
+
+class RoutingStatus(StrEnum):
+    """Explicit routing and officer assignment readiness state on a grievance."""
+
+    PENDING_ROUTING = "pending_routing"
+    AWAITING_OFFICER = "awaiting_officer"
+    ASSIGNED = "assigned"
+
+
+class AssignmentSource(StrEnum):
+    """Authoritative origin of an assignment transition."""
+
+    AUTOMATIC_POLICY = "automatic_policy"
+    AUTOMATIC_RECLASSIFICATION = "automatic_reclassification"
+    MANUAL_SUPERVISOR = "manual_supervisor"
+    MANUAL_OFFICER = "manual_officer"
+    UNASSIGNED_FALLBACK = "unassigned_fallback"
+    OFFICER_UNASSIGNED = "officer_unassigned"
+
+
 class WebhookProcessingStatus(StrEnum):
     """Audit/idempotency status for processed inbound channel webhooks."""
 

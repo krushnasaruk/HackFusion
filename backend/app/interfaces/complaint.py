@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Protocol
 
 from app.models.complaint import CategoryOption, ComplaintRecord
-from app.models.enums import Channel, ComplaintStatus
+from app.models.enums import Channel, ComplaintStatus, RoutingStatus, SentimentLabel
 
 
 class CategoryRepository(Protocol):
@@ -70,6 +70,8 @@ class ComplaintRepository(Protocol):
         search: str | None = None,
         category_code: str | None = None,
         assigned_department_code: str | None = None,
+        assigned_officer_id: str | None = None,
+        routing_status: RoutingStatus | None = None,
         status: ComplaintStatus | None = None,
         originating_channel: Channel | None = None,
         created_after: datetime | None = None,
@@ -88,8 +90,28 @@ class ComplaintRepository(Protocol):
         officer_id: str | None,
         new_status: ComplaintStatus,
         assigned_at: datetime,
+        routing_status: RoutingStatus | None = None,
+        routing_failure_reason: str | None = None,
+        expected_version: int | None = None,
     ) -> ComplaintRecord:
         """Persist assignment metadata and status update atomically."""
+        ...
+
+    async def reclassify_complaint(
+        self,
+        *,
+        complaint_id: str,
+        category_code: str,
+        category_label: str,
+        department_code: str | None,
+        officer_id: str | None,
+        new_status: ComplaintStatus,
+        routing_status: RoutingStatus,
+        routing_failure_reason: str | None,
+        reclassified_at: datetime,
+        expected_version: int | None = None,
+    ) -> ComplaintRecord:
+        """Persist category reclassification alongside resulting routing/assignment fields."""
         ...
 
     async def propose_resolution(
@@ -121,4 +143,16 @@ class ComplaintRepository(Protocol):
         disputed_at: datetime,
     ) -> ComplaintRecord:
         """Reopen a complaint and increment dispute counters when resolution is disputed."""
+        ...
+
+    async def update_sentiment(
+        self,
+        *,
+        complaint_id: str,
+        sentiment_label: SentimentLabel,
+        sentiment_confidence: float,
+        sentiment_provider: str,
+        analyzed_at: datetime,
+    ) -> ComplaintRecord:
+        """Persist non-authoritative sentiment metadata on the complaint record."""
         ...

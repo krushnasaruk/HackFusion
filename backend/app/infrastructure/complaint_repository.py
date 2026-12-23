@@ -16,7 +16,7 @@ from app.models.complaint import (
     CategoryOption,
     ComplaintRecord,
 )
-from app.models.enums import Channel, ComplaintStatus
+from app.models.enums import Channel, ComplaintStatus, RoutingStatus, SentimentLabel
 
 
 class InMemoryCategoryRepository:
@@ -136,6 +136,7 @@ class InMemoryComplaintRepository:
                 update={
                     "status": new_status,
                     "updated_at": updated_at.astimezone(UTC),
+                    "version": existing.version + 1,
                 }
             )
             self._by_id[complaint_id] = updated
@@ -147,6 +148,8 @@ class InMemoryComplaintRepository:
         search: str | None = None,
         category_code: str | None = None,
         assigned_department_code: str | None = None,
+        assigned_officer_id: str | None = None,
+        routing_status: RoutingStatus | None = None,
         status: ComplaintStatus | None = None,
         originating_channel: Channel | None = None,
         created_after: datetime | None = None,
@@ -164,6 +167,11 @@ class InMemoryComplaintRepository:
             if assigned_department_code and assigned_department_code.strip()
             else None
         )
+        officer = (
+            assigned_officer_id.strip()
+            if assigned_officer_id and assigned_officer_id.strip()
+            else None
+        )
         async with self._lock:
             records = list(self._by_id.values())
         filtered: list[ComplaintRecord] = []
@@ -171,6 +179,10 @@ class InMemoryComplaintRepository:
             if cat is not None and rec.category_code.lower() != cat:
                 continue
             if dept is not None and (rec.assigned_department_code or "").lower() != dept:
+                continue
+            if officer is not None and (rec.assigned_officer_id or "") != officer:
+                continue
+            if routing_status is not None and rec.routing_status != routing_status:
                 continue
             if status is not None and rec.status != status:
                 continue
@@ -203,20 +215,86 @@ class InMemoryComplaintRepository:
         officer_id: str | None,
         new_status: ComplaintStatus,
         assigned_at: datetime,
+        routing_status: RoutingStatus | None = None,
+        routing_failure_reason: str | None = None,
+        expected_version: int | None = None,
     ) -> ComplaintRecord:
         """Assign department/officer and advance status atomically."""
         ts = assigned_at.astimezone(UTC)
+        resolved_routing = routing_status or (
+            RoutingStatus.ASSIGNED
+            if department_code is not None and officer_id is not None
+            else (
+                RoutingStatus.AWAITING_OFFICER
+                if department_code is not None
+                else RoutingStatus.PENDING_ROUTING
+            )
+        )
         async with self._lock:
             existing = self._by_id.get(complaint_id)
             if existing is None:
                 raise NotFoundError(f"Complaint '{complaint_id}' was not found.")
+            if expected_version is not None and existing.version != expected_version:
+                raise ConflictError(
+                    "Complaint was modified concurrently; please reload and retry.",
+                    code="concurrent_modification",
+                )
             updated = existing.model_copy(
                 update={
                     "assigned_department_code": department_code,
                     "assigned_officer_id": officer_id,
-                    "assigned_at": ts,
+                    "assigned_at": ts
+                    if (department_code is not None or officer_id is not None)
+                    else None,
                     "status": new_status,
+                    "routing_status": resolved_routing,
+                    "routing_failure_reason": routing_failure_reason,
                     "updated_at": ts,
+                    "version": existing.version + 1,
+                }
+            )
+            self._by_id[complaint_id] = updated
+            return updated
+
+    async def reclassify_complaint(
+        self,
+        *,
+        complaint_id: str,
+        category_code: str,
+        category_label: str,
+        department_code: str | None,
+        officer_id: str | None,
+        new_status: ComplaintStatus,
+        routing_status: RoutingStatus,
+        routing_failure_reason: str | None,
+        reclassified_at: datetime,
+        expected_version: int | None = None,
+    ) -> ComplaintRecord:
+        """Atomically update complaint category and resulting department/officer assignment."""
+        ts = reclassified_at.astimezone(UTC)
+        async with self._lock:
+            existing = self._by_id.get(complaint_id)
+            if existing is None:
+                raise NotFoundError(f"Complaint '{complaint_id}' was not found.")
+            if expected_version is not None and existing.version != expected_version:
+                raise ConflictError(
+                    "Complaint was modified concurrently; please reload and retry.",
+                    code="concurrent_modification",
+                )
+            updated = existing.model_copy(
+                update={
+                    "category_code": category_code,
+                    "category_label": category_label,
+                    "assigned_department_code": department_code,
+                    "assigned_officer_id": officer_id,
+                    "assigned_at": ts
+                    if (department_code is not None or officer_id is not None)
+                    else None,
+                    "status": new_status,
+                    "routing_status": routing_status,
+                    "routing_failure_reason": routing_failure_reason,
+                    "updated_at": ts,
+                    "version": existing.version + 1,
                 }
             )
             self._by_id[complaint_id] = updated
@@ -243,6 +321,7 @@ class InMemoryComplaintRepository:
                     "resolution_proposed_at": ts,
                     "status": ComplaintStatus.RESOLUTION_PROPOSED,
                     "updated_at": ts,
+                    "version": existing.version + 1,
                 }
             )
             self._by_id[complaint_id] = updated
@@ -266,6 +345,7 @@ class InMemoryComplaintRepository:
                     "status": new_status,
                     "citizen_resolution_confirmed_at": ts,
                     "updated_at": ts,
+                    "version": existing.version + 1,
                 }
             )
             self._by_id[complaint_id] = updated
@@ -291,6 +371,33 @@ class InMemoryComplaintRepository:
                     "last_disputed_at": ts,
                     "last_dispute_reason": reason,
                     "updated_at": ts,
+                    "version": existing.version + 1,
+                }
+            )
+            self._by_id[complaint_id] = updated
+            return updated
+
+    async def update_sentiment(
+        self,
+        *,
+        complaint_id: str,
+        sentiment_label: SentimentLabel,
+        sentiment_confidence: float,
+        sentiment_provider: str,
+        analyzed_at: datetime,
+    ) -> ComplaintRecord:
+        """Persist non-authoritative sentiment metadata on the complaint record."""
+        ts = analyzed_at.astimezone(UTC)
+        async with self._lock:
+            existing = self._by_id.get(complaint_id)
+            if existing is None:
+                raise NotFoundError(f"Complaint '{complaint_id}' was not found.")
+            updated = existing.model_copy(
+                update={
+                    "sentiment_label": sentiment_label,
+                    "sentiment_confidence": sentiment_confidence,
+                    "sentiment_provider": sentiment_provider,
+                    "sentiment_analyzed_at": ts,
                 }
             )
             self._by_id[complaint_id] = updated

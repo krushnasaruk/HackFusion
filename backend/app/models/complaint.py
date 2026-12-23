@@ -7,7 +7,14 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.enums import Channel, ComplaintStatus, Language, UrgencyLevel
+from app.models.enums import (
+    Channel,
+    ComplaintStatus,
+    Language,
+    RoutingStatus,
+    SentimentLabel,
+    UrgencyLevel,
+)
 from app.models.ids import is_valid_complaint_id
 
 _CATEGORY_CODE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{1,63}$")
@@ -127,6 +134,9 @@ class ComplaintRecord(BaseModel):
     assigned_department_code: str | None = None
     assigned_officer_id: str | None = None
     assigned_at: datetime | None = None
+    routing_status: RoutingStatus = RoutingStatus.PENDING_ROUTING
+    routing_failure_reason: str | None = None
+    version: int = Field(default=1, ge=1)
     resolution_summary: str | None = None
     resolution_proposed_by: str | None = None
     resolution_proposed_at: datetime | None = None
@@ -134,6 +144,10 @@ class ComplaintRecord(BaseModel):
     dispute_count: int = Field(default=0, ge=0)
     last_disputed_at: datetime | None = None
     last_dispute_reason: str | None = None
+    sentiment_label: SentimentLabel | None = None
+    sentiment_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    sentiment_provider: str | None = None
+    sentiment_analyzed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -166,6 +180,7 @@ class ComplaintRecord(BaseModel):
         "resolution_proposed_at",
         "citizen_resolution_confirmed_at",
         "last_disputed_at",
+        "sentiment_analyzed_at",
     )
     @classmethod
     def _validate_optional_utc_timestamps(cls, value: datetime | None) -> datetime | None:
