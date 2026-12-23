@@ -168,7 +168,9 @@ class ConversationSession(BaseModel):
     clarification_count: int = 0
     reported_duration: str | None = None
     category_code: str | None = None
+    subcategory_code: str | None = None
     category_label: str | None = None
+    classification_confidence: float | None = None
     location: str | None = None
     urgency: UrgencyLevel | None = None
     submission_idempotency_key: str | None = None
@@ -220,7 +222,9 @@ class ConversationSession(BaseModel):
             clarification_count=0,
             reported_duration=None,
             category_code=None,
+            subcategory_code=None,
             category_label=None,
+            classification_confidence=None,
             location=None,
             urgency=None,
             submission_idempotency_key=None,

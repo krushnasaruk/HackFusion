@@ -114,6 +114,7 @@ class UnifiedChannelIntakeService:
         idempotency_key: str | None = None,
         ai_decision_id: str | None = None,
         original_message: str | None = None,
+        classification_confidence: float | None = None,
         request_id: str | None = None,
     ) -> ComplaintRecord:
         """Submit an explicitly confirmed complaint through the central ComplaintService."""
@@ -130,6 +131,7 @@ class UnifiedChannelIntakeService:
             idempotency_key=idempotency_key,
             ai_decision_id=ai_decision_id,
             original_message=original_message,
+            classification_confidence=classification_confidence,
         )
         return await self._complaint_service.create_complaint(payload, request_id=request_id)
 

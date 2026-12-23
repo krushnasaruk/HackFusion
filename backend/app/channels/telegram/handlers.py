@@ -82,6 +82,7 @@ class IncomingTelegramEventType(StrEnum):
 
     COMMAND = "command"
     TEXT = "text"
+    VOICE = "voice"
     CALLBACK = "callback"
     UNSUPPORTED = "unsupported"
 
@@ -98,6 +99,13 @@ class IncomingTelegramEvent(BaseModel):
     command_args: str = ""
     text: str | None = None
     callback_data: str | None = None
+    audio_file_id: str | None = None
+    audio_mime_type: str | None = None
+    audio_file_name: str | None = None
+    audio_file_size: int | None = None
+    audio_duration_seconds: int | None = None
+    voice_transcribed: bool = False
+    voice_is_mock: bool = False
 
 
 class OutgoingTelegramAction(BaseModel):
@@ -304,9 +312,29 @@ class TelegramUpdateHandler:
             ConversationState.COMPLETED,
             ConversationState.CANCELLED,
         }:
+            if event.voice_transcribed and event.text:
+                fresh_voice = ConversationSession(
+                    user_key=event.user_key,
+                    state=ConversationState.DESCRIPTION,
+                    language=lang,
+                    intake_mode="ai" if self._ai_triage_service is not None else "manual",
+                    submission_idempotency_key=uuid4().hex,
+                    created_at=now,
+                    updated_at=now,
+                )
+                await self._store.save(fresh_voice)
+                return await self._handle_active_step(
+                    event,
+                    session=fresh_voice,
+                    lang=lang,
+                    request_id=request_id,
+                )
             return await self._handle_inactive_state(event, session=session, lang=lang)
 
-        if event.event_type == IncomingTelegramEventType.UNSUPPORTED:
+        if event.event_type in {
+            IncomingTelegramEventType.UNSUPPORTED,
+            IncomingTelegramEventType.VOICE,
+        }:
             return (await self._handle_unsupported(event, session=session, lang=lang),)
 
         return await self._handle_active_step(
@@ -1153,12 +1181,14 @@ class TelegramUpdateHandler:
                 channel_user_ref=event.user_key,
                 language=session.language,
                 category_code=session.category_code,
+                subcategory_code=session.subcategory_code,
                 description=session.description,
                 location=session.location,
                 urgency=session.urgency,
                 idempotency_key=session.submission_idempotency_key,
                 ai_decision_id=session.ai_decision_id,
                 original_message=session.original_message,
+                classification_confidence=session.classification_confidence,
                 request_id=request_id,
             )
             assert_valid_transition(session.state, ConversationState.COMPLETED)
@@ -1528,9 +1558,15 @@ class TelegramUpdateHandler:
             and result.classification.validated_against_master_data
             and result.classification.category_code is not None
         ):
-            resolved_cat = await self._complaint_service.resolve_category(
-                result.classification.category_code
-            )
+            if result.classification.subcategory_code:
+                resolved_cat = await self._complaint_service.resolve_category(
+                    result.classification.category_code,
+                    subcategory_code=result.classification.subcategory_code,
+                )
+            if resolved_cat is None:
+                resolved_cat = await self._complaint_service.resolve_category(
+                    result.classification.category_code
+                )
 
         urgency_val = extracted.urgency if extracted else UrgencyLevel.NORMAL
         decision = result.policy_decision
@@ -1552,8 +1588,14 @@ class TelegramUpdateHandler:
             "clarification_count": result.clarification_count,
             "reported_duration": extracted_dur,
             "category_code": resolved_cat.code if resolved_cat is not None else None,
+            "subcategory_code": (
+                resolved_cat.subcategory_code if resolved_cat is not None else None
+            ),
             "category_label": (
                 resolved_cat.label_for(detected_lang) if resolved_cat is not None else None
+            ),
+            "classification_confidence": (
+                result.classification.confidence if result.classification is not None else None
             ),
             "location": valid_loc,
             "urgency": urgency_val,

@@ -6,8 +6,9 @@ does not start polling.
 
 from __future__ import annotations
 
+import html
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Protocol
 
 from pydantic import SecretStr
@@ -15,6 +16,7 @@ from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import Application, ApplicationBuilder
 
+from app.ai.stt import SpeechToTextProvider, validate_audio_upload
 from app.channels.telegram.handlers import (
     IncomingTelegramEvent,
     IncomingTelegramEventType,
@@ -22,9 +24,12 @@ from app.channels.telegram.handlers import (
     TelegramUpdateHandler,
 )
 from app.channels.telegram.keyboards import KeyboardMarkupSpec
-from app.core.errors import ValidationAppError
+from app.core.config import Settings
+from app.core.errors import ServiceUnavailableError, ValidationAppError
 from app.core.logging import APP_LOGGER_NAME
 from app.core.security import mask_identifier
+
+TelegramAudioDownloader = Callable[[str], Awaitable[bytes]]
 
 _adapter_logger = logging.getLogger(f"{APP_LOGGER_NAME}.telegram.adapter")
 
@@ -99,6 +104,32 @@ def normalize_ptb_update(update: Update) -> IncomingTelegramEvent | None:
             chat_id=chat_id,
             event_type=IncomingTelegramEventType.TEXT,
             text=text,
+        )
+
+    voice = getattr(message, "voice", None)
+    if voice is not None and getattr(voice, "file_id", None):
+        return IncomingTelegramEvent(
+            user_key=user_key,
+            chat_id=chat_id,
+            event_type=IncomingTelegramEventType.VOICE,
+            audio_file_id=str(voice.file_id),
+            audio_mime_type=getattr(voice, "mime_type", None) or "audio/ogg",
+            audio_file_name="voice.ogg",
+            audio_file_size=getattr(voice, "file_size", None),
+            audio_duration_seconds=getattr(voice, "duration", None),
+        )
+
+    audio = getattr(message, "audio", None)
+    if audio is not None and getattr(audio, "file_id", None):
+        return IncomingTelegramEvent(
+            user_key=user_key,
+            chat_id=chat_id,
+            event_type=IncomingTelegramEventType.VOICE,
+            audio_file_id=str(audio.file_id),
+            audio_mime_type=getattr(audio, "mime_type", None) or "audio/mpeg",
+            audio_file_name=getattr(audio, "file_name", None) or "audio.mp3",
+            audio_file_size=getattr(audio, "file_size", None),
+            audio_duration_seconds=getattr(audio, "duration", None),
         )
 
     return IncomingTelegramEvent(
@@ -187,10 +218,78 @@ class TelegramBotAdapter:
         handler: TelegramUpdateHandler,
         bot_token: SecretStr | None = None,
         reply_sender: TelegramReplySender | None = None,
+        stt_provider: SpeechToTextProvider | None = None,
+        settings: Settings | None = None,
+        audio_downloader: TelegramAudioDownloader | None = None,
     ) -> None:
         self._handler = handler
         self._bot_token = bot_token
         self._reply_sender = reply_sender
+        self._stt_provider = stt_provider
+        self._settings = settings
+        self._audio_downloader = audio_downloader
+
+    async def _download_audio(self, file_id: str) -> bytes:
+        if self._audio_downloader is not None:
+            return await self._audio_downloader(file_id)
+        if self._bot_token is None or not self._bot_token.get_secret_value().strip():
+            raise ServiceUnavailableError(
+                "Telegram bot token is unavailable to download voice audio.",
+                code="telegram_audio_unavailable",
+            )
+        bot = Bot(token=self._bot_token.get_secret_value().strip())
+        tg_file = await bot.get_file(file_id)
+        raw = await tg_file.download_as_bytearray()
+        return bytes(raw)
+
+    async def _transcribe_voice_event(
+        self,
+        event: IncomingTelegramEvent,
+    ) -> tuple[IncomingTelegramEvent, str | None]:
+        if self._stt_provider is None or not event.audio_file_id:
+            return event, None
+        max_bytes = (
+            self._settings.stt_max_file_bytes if self._settings is not None else 10 * 1024 * 1024
+        )
+        max_duration = (
+            self._settings.stt_max_duration_seconds if self._settings is not None else 180
+        )
+        if event.audio_file_size is not None and event.audio_file_size > max_bytes:
+            raise ValidationAppError(
+                "Voice message exceeds maximum allowed file size.",
+                code="audio_too_large",
+            )
+        if event.audio_duration_seconds is not None and event.audio_duration_seconds > max_duration:
+            raise ValidationAppError(
+                f"Voice message exceeds maximum allowed {max_duration} seconds.",
+                code="audio_too_long",
+            )
+        audio_bytes = await self._download_audio(event.audio_file_id)
+        safe_name, safe_mime = validate_audio_upload(
+            filename=event.audio_file_name,
+            content_type=event.audio_mime_type,
+            payload=audio_bytes,
+            duration_seconds=event.audio_duration_seconds,
+            max_bytes=max_bytes,
+            max_duration_seconds=max_duration,
+        )
+        stt_res = await self._stt_provider.transcribe(
+            audio_bytes=audio_bytes,
+            filename=safe_name,
+            content_type=safe_mime,
+            duration_seconds=event.audio_duration_seconds,
+        )
+        label = "Voice Transcript (mock)" if stt_res.is_mock else "Voice Transcript"
+        banner = f"<b>{label}:</b> {html.escape(stt_res.transcript)}"
+        converted = IncomingTelegramEvent(
+            user_key=event.user_key,
+            chat_id=event.chat_id,
+            event_type=IncomingTelegramEventType.TEXT,
+            text=stt_res.transcript,
+            voice_transcribed=True,
+            voice_is_mock=stt_res.is_mock,
+        )
+        return converted, banner
 
     def require_bot_token(self) -> str:
         """Validate bot token availability without logging or echoing secrets."""
@@ -213,7 +312,34 @@ class TelegramBotAdapter:
         event = normalize_ptb_update(update)
         if event is None:
             return ()
+        voice_banner: str | None = None
+        if event.event_type == IncomingTelegramEventType.VOICE and self._stt_provider is not None:
+            try:
+                event, voice_banner = await self._transcribe_voice_event(event)
+            except (ValidationAppError, ServiceUnavailableError, TelegramError, OSError) as exc:
+                _adapter_logger.warning(
+                    "Telegram voice transcription failed safely",
+                    extra={"context": {"error_type": type(exc).__name__}},
+                )
+                err_actions: tuple[OutgoingTelegramAction, ...] = (
+                    OutgoingTelegramAction(
+                        chat_id=event.chat_id,
+                        text=(
+                            "Sorry, I could not transcribe that voice message. "
+                            "Please send a shorter audio clip or type your complaint."
+                        ),
+                    ),
+                )
+                if deliver_replies and self._reply_sender is not None:
+                    await self._reply_sender.send_actions(err_actions, callback_query_id=None)
+                return err_actions
         actions = await self._handler.handle_event(event, request_id=request_id)
+        if voice_banner and actions:
+            first = actions[0]
+            actions = (
+                first.model_copy(update={"text": f"{voice_banner}\n\n{first.text}"}),
+                *actions[1:],
+            )
         if deliver_replies and self._reply_sender is not None:
             cb_id = update.callback_query.id if update.callback_query else None
             await self._reply_sender.send_actions(actions, callback_query_id=cb_id)
