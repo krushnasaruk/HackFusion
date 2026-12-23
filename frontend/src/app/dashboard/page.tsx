@@ -2,7 +2,15 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Clock, FileWarning, Layers, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  FileWarning,
+  Layers,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RiskBadge, StatusBadge } from "@/components/StatusBadge";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -23,46 +31,64 @@ export default function OfficerDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    if (!session?.accessToken) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const [sumRes, slaRes, queueRes, recRes] = await Promise.all([
-        apiFetch<OfficerDashboardSummary>("/staff/dashboard/summary", {
-          token: session.accessToken,
-          onUnauthorized: logout,
-        }),
-        apiFetch<SLAOverviewResponse>("/analytics/sla", {
-          token: session.accessToken,
-          onUnauthorized: logout,
-        }),
-        apiFetch<{ items: StaffComplaintListItem[] }>("/staff/complaints?limit=8", {
-          token: session.accessToken,
-          onUnauthorized: logout,
-        }),
-        apiFetch<{ items: ProactiveRecommendation[] }>(
-          "/recommendations?status=pending_review&limit=6",
-          {
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!session?.accessToken) return;
+      if (!silent) {
+        setLoading(true);
+      }
+      setError(null);
+      try {
+        const [sumRes, slaRes, queueRes, recRes] = await Promise.all([
+          apiFetch<OfficerDashboardSummary>("/staff/dashboard/summary", {
             token: session.accessToken,
             onUnauthorized: logout,
-          },
-        ),
-      ]);
-      setSummary(sumRes);
-      setSlaOverview(slaRes);
-      setQueue(queueRes.items);
-      setRecs(recRes.items);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load dashboard metrics.");
-    } finally {
-      setLoading(false);
-    }
-  }, [session?.accessToken, logout]);
+          }),
+          apiFetch<SLAOverviewResponse>("/analytics/sla", {
+            token: session.accessToken,
+            onUnauthorized: logout,
+          }),
+          apiFetch<{ items: StaffComplaintListItem[] }>("/staff/complaints?limit=8", {
+            token: session.accessToken,
+            onUnauthorized: logout,
+          }),
+          apiFetch<{ items: ProactiveRecommendation[] }>(
+            "/recommendations?status=pending_review&limit=6",
+            {
+              token: session.accessToken,
+              onUnauthorized: logout,
+            },
+          ),
+        ]);
+        setSummary(sumRes);
+        setSlaOverview(slaRes);
+        setQueue(queueRes.items);
+        setRecs(recRes.items);
+      } catch (err) {
+        if (!silent) {
+          setError(err instanceof ApiError ? err.message : "Failed to load dashboard metrics.");
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [session?.accessToken, logout],
+  );
 
   useEffect(() => {
-    void loadData();
+    void loadData(false);
   }, [loadData, eventSeq]);
+
+  // Poll cleanly so cross-process Telegram long-polling complaints appear without manual reload
+  useEffect(() => {
+    if (!session?.accessToken) return;
+    const timer = setInterval(() => {
+      void loadData(true);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [session?.accessToken, loadData]);
 
   const kpis = summary
     ? [
@@ -132,13 +158,37 @@ export default function OfficerDashboardPage() {
                     Multi-channel submissions unified across Telegram, WhatsApp, and Web.
                   </p>
                 </div>
-                <Link
-                  href="/dashboard/complaints"
-                  className="text-xs font-semibold text-sky-700 hover:underline"
-                >
-                  Open full queue &rarr;
-                </Link>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void loadData(false)}
+                    className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Refresh
+                  </button>
+                  <Link
+                    href="/dashboard/complaints"
+                    className="text-xs font-semibold text-sky-700 hover:underline"
+                  >
+                    Open full queue &rarr;
+                  </Link>
+                </div>
               </div>
+
+              {queue.some((item) => !item.assigned_department_code) && (
+                <div className="mb-3 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
+                  <span>
+                    Unassigned / Pending Routing grievances await department assignment.
+                  </span>
+                  <Link
+                    href="/dashboard/complaints"
+                    className="font-semibold underline shrink-0"
+                  >
+                    Review queue
+                  </Link>
+                </div>
+              )}
 
               {queue.length === 0 ? (
                 <p className="text-sm text-slate-500 py-6 text-center">
@@ -151,7 +201,7 @@ export default function OfficerDashboardPage() {
                       <tr>
                         <th className="py-2 pr-3">ID</th>
                         <th className="py-2 pr-3">Channel</th>
-                        <th className="py-2 pr-3">Category</th>
+                        <th className="py-2 pr-3">Category &amp; Dept</th>
                         <th className="py-2 pr-3">Status</th>
                         <th className="py-2 pr-3">SLA Forecast</th>
                       </tr>
@@ -168,9 +218,20 @@ export default function OfficerDashboardPage() {
                             </Link>
                           </td>
                           <td className="py-2.5 pr-3 capitalize">{item.originating_channel}</td>
-                          <td className="py-2.5 pr-3">{item.category_label}</td>
                           <td className="py-2.5 pr-3">
+                            <div className="font-medium text-slate-800">{item.category_label}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {item.assigned_department_code || "Unassigned / Pending Routing"} &bull;{" "}
+                              {item.urgency}
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-3 space-y-1">
                             <StatusBadge value={item.status} />
+                            {item.sentiment_label && (
+                              <div className="text-[10px] text-slate-600">
+                                Sentiment: {item.sentiment_label.replace("_", " ")}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 pr-3">
                             <div className="flex items-center gap-1.5">

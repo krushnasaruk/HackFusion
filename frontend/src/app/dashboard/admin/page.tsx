@@ -5,15 +5,25 @@ import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { CategoryListResponse, DepartmentItem, DepartmentListResponse } from "@/lib/types";
+import {
+  CategoryListResponse,
+  DepartmentItem,
+  DepartmentListResponse,
+  DepartmentOfficerItem,
+  OfficerImportSummary,
+  OfficerListResponse,
+} from "@/lib/types";
 
 interface MasterDataImportSummary {
   dry_run: boolean;
   source_version: string;
   valid: boolean;
-  departments_processed: number;
-  categories_processed: number;
-  mappings_processed: number;
+  departments_created: number;
+  departments_updated: number;
+  categories_created: number;
+  categories_updated: number;
+  mappings_created: number;
+  mappings_updated: number;
   errors: Array<{ dataset: string; row_number: number; field: string; message: string }>;
 }
 
@@ -34,6 +44,9 @@ export default function AdminConsolePage() {
   const [departmentsCsv, setDepartmentsCsv] = useState("");
   const [categoriesCsv, setCategoriesCsv] = useState("");
   const [mappingsCsv, setMappingsCsv] = useState("");
+  const [officersCsv, setOfficersCsv] = useState("");
+  const [officers, setOfficers] = useState<DepartmentOfficerItem[]>([]);
+  const [officerImportSummary, setOfficerImportSummary] = useState<OfficerImportSummary | null>(null);
   const [importSummary, setImportSummary] = useState<MasterDataImportSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -44,7 +57,7 @@ export default function AdminConsolePage() {
     setLoading(true);
     setError(null);
     try {
-      const [deptRes, catRes, policyRes] = await Promise.all([
+      const [deptRes, catRes, policyRes, offRes] = await Promise.all([
         apiFetch<DepartmentListResponse>("/departments?include_inactive=true&limit=200", {
           token: session.accessToken,
           onUnauthorized: logout,
@@ -57,7 +70,12 @@ export default function AdminConsolePage() {
           token: session.accessToken,
           onUnauthorized: logout,
         }),
+        apiFetch<OfficerListResponse>("/staff/officers?include_inactive=true", {
+          token: session.accessToken,
+          onUnauthorized: logout,
+        }).catch(() => ({ items: [], total: 0 })),
       ]);
+      setOfficers(offRes.items);
       setDepartments(deptRes.items);
       setCategories(catRes.items);
       setPolicyVersions(policyRes.items);
@@ -83,13 +101,13 @@ export default function AdminConsolePage() {
         method: "POST",
         token: session.accessToken,
         onUnauthorized: logout,
-        body: JSON.stringify({
+        body: {
           source_version: sourceVersion.trim() || "2026.1.0",
           departments_csv: departmentsCsv,
           categories_csv: categoriesCsv,
           mappings_csv: mappingsCsv,
           dry_run: dryRun,
-        }),
+        },
       });
       setImportSummary(res);
       if (!dryRun && res.valid) {
@@ -276,8 +294,10 @@ export default function AdminConsolePage() {
               Status:{" "}
               <span className="font-semibold">{importSummary.valid ? "VALID" : "INVALID"}</span> (
               {importSummary.dry_run ? "Dry-run" : "Imported"}) &bull; Departments:{" "}
-              {importSummary.departments_processed}, Categories:{" "}
-              {importSummary.categories_processed}, Mappings: {importSummary.mappings_processed}
+              {importSummary.departments_created} created / {importSummary.departments_updated}{" "}
+              updated, Categories: {importSummary.categories_created} created /{" "}
+              {importSummary.categories_updated} updated, Mappings: {importSummary.mappings_created}{" "}
+              created / {importSummary.mappings_updated} updated
             </div>
             {importSummary.errors.length > 0 && (
               <ul className="list-disc pl-5 text-rose-700">
@@ -288,6 +308,95 @@ export default function AdminConsolePage() {
                 ))}
               </ul>
             )}
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Department Officer Directory ({officers.length})
+            </h2>
+            <p className="text-xs text-slate-500">
+              Active/available eligibility, workload caps, and specializations (clearly labeled synthetic demo or approved master data).
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy || !officersCsv.trim()}
+            onClick={() => {
+              if (!session?.accessToken) return;
+              setBusy(true);
+              setError(null);
+              setOfficerImportSummary(null);
+              void apiFetch<OfficerImportSummary>("/admin/officers/import-csv", {
+                method: "POST",
+                token: session.accessToken,
+                body: { csv_text: officersCsv },
+                onUnauthorized: logout,
+              })
+                .then(async (res) => {
+                  setOfficerImportSummary(res);
+                  await loadMasterData();
+                })
+                .catch((err) => {
+                  setError(err instanceof ApiError ? err.message : "Officer CSV import failed.");
+                })
+                .finally(() => setBusy(false));
+            }}
+            className="rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-600 disabled:opacity-50"
+          >
+            Import Officers CSV
+          </button>
+        </div>
+
+        <textarea
+          rows={3}
+          value={officersCsv}
+          onChange={(e) => setOfficersCsv(e.target.value)}
+          placeholder="Paste department_officers.csv contents (officer_id,display_name,department_code,jurisdiction,taluka,category_specializations,is_supervisor,is_active,is_available,max_active_workload,source_version)..."
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono"
+        />
+
+        {officerImportSummary && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+            Upserted {officerImportSummary.officers_upserted} officers (version:{" "}
+            {officerImportSummary.source_version}).
+          </div>
+        )}
+
+        {officers.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2 pr-3">Officer ID</th>
+                  <th className="py-2 pr-3">Name</th>
+                  <th className="py-2 pr-3">Department</th>
+                  <th className="py-2 pr-3">Capacity</th>
+                  <th className="py-2 pr-3">Specializations</th>
+                  <th className="py-2">State</th>
+                </tr>
+              </thead>
+              <tbody>
+                {officers.map((off) => (
+                  <tr key={off.officer_id} className="border-b border-slate-100">
+                    <td className="py-2 pr-3 font-mono font-semibold">{off.officer_id}</td>
+                    <td className="py-2 pr-3">{off.display_name}</td>
+                    <td className="py-2 pr-3 font-mono">{off.department_code}</td>
+                    <td className="py-2 pr-3 tabular-nums">{off.max_active_workload}</td>
+                    <td className="py-2 pr-3 text-slate-600">
+                      {off.category_specializations.join(", ") || "All"}
+                    </td>
+                    <td className="py-2">
+                      {off.is_active ? (off.is_available ? "Active / Available" : "Active / Busy") : "Inactive"}
+                      {off.is_supervisor ? " (Supervisor)" : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>

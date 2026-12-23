@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { KeyRound, Shield, UserCheck } from "lucide-react";
 import { ApiError, apiFetch, tokenResponseToSession } from "@/lib/api";
@@ -54,8 +54,58 @@ export default function LoginPage() {
   const [verificationCode, setVerificationCode] = useState("");
 
   const [bearerInput, setBearerInput] = useState("");
+  const [demoAvailable, setDemoAvailable] = useState(false);
+  const [demoDepts, setDemoDepts] = useState<Array<{ department_code: string; department_name: string }>>([]);
+  const [demoRole, setDemoRole] = useState<"officer" | "supervisor" | "admin">("officer");
+  const [demoDept, setDemoDept] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void apiFetch<{ demo_mode_available?: boolean }>("/meta")
+      .then(async (meta) => {
+        if (!active || !meta.demo_mode_available) return;
+        setDemoAvailable(true);
+        try {
+          const depts = await apiFetch<{
+            items: Array<{ department_code: string; department_name: string }>;
+          }>("/auth/demo-departments");
+          if (active && depts.items?.length) {
+            setDemoDepts(depts.items);
+            setDemoDept(depts.items[0].department_code);
+          }
+        } catch {
+          // Optional department list in demo mode
+        }
+      })
+      .catch(() => {
+        // Ignore offline meta check
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleDemoDepartmentLogin = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiFetch<AuthTokenResponse>("/auth/demo-department", {
+        method: "POST",
+        body: {
+          role: demoRole,
+          department_code: demoRole === "admin" ? null : demoDept.trim() || null,
+        },
+      });
+      setSession(tokenResponseToSession(res));
+      router.push("/dashboard");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Demo mode login unavailable.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleStaffLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,7 +117,7 @@ export default function LoginPage() {
         body: { username, password },
       });
       setSession(tokenResponseToSession(res));
-      router.push("/dashboard");
+      router.push(res.role === "student" ? "/track" : "/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to reach authentication service.");
     } finally {
@@ -228,7 +278,7 @@ export default function LoginPage() {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="officer, supervisor, or admin"
+                  placeholder="student, officer, supervisor, or admin"
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm focus:ring-2 focus:ring-sky-600 focus:border-sky-600 outline-none"
                 />
               </div>
@@ -253,6 +303,55 @@ export default function LoginPage() {
               >
                 {loading ? "Signing in..." : "Sign In to Officer Command"}
               </button>
+
+              {demoAvailable && (
+                <div className="mt-4 pt-4 border-t border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-2 py-0.5 rounded">
+                      Demo Mode (Non-Production)
+                    </span>
+                    <span className="text-[11px] text-slate-500">Department Queue Preview</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <select
+                      value={demoRole}
+                      onChange={(e) =>
+                        setDemoRole(e.target.value as "officer" | "supervisor" | "admin")
+                      }
+                      className="rounded-lg border border-slate-300 px-2.5 py-2 bg-white"
+                    >
+                      <option value="officer">Department Officer</option>
+                      <option value="supervisor">Department Supervisor</option>
+                      <option value="admin">Global Admin / Unassigned</option>
+                    </select>
+                    {demoRole !== "admin" && (
+                      <input
+                        type="text"
+                        list="demo-dept-options"
+                        value={demoDept}
+                        onChange={(e) => setDemoDept(e.target.value)}
+                        placeholder="Department code (blank = all)"
+                        className="rounded-lg border border-slate-300 px-2.5 py-2"
+                      />
+                    )}
+                    <datalist id="demo-dept-options">
+                      {demoDepts.map((d) => (
+                        <option key={d.department_code} value={d.department_code}>
+                          {d.department_name}
+                        </option>
+                      ))}
+                    </datalist>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleDemoDepartmentLogin()}
+                    className="w-full rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-semibold py-2 text-xs cursor-pointer disabled:opacity-50"
+                  >
+                    Enter Department Dashboard (Demo)
+                  </button>
+                </div>
+              )}
             </form>
           )}
 

@@ -171,6 +171,11 @@ export function AppShell({ children, allowedRoles, title, subtitle }: AppShellPr
                   {session.departmentCode}
                 </span>
               )}
+              {session.actorId.startsWith("DEMO-") && (
+                <span className="px-2 py-0.5 rounded bg-amber-900/80 text-amber-200 font-semibold text-[11px]">
+                  DEMO
+                </span>
+              )}
             </div>
           </div>
 

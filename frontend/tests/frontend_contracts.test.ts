@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseApiErrorPayload, tokenResponseToSession } from "../src/lib/api.ts";
+import { apiFetch, parseApiErrorPayload, tokenResponseToSession } from "../src/lib/api.ts";
 import {
   applyRealtimeEvent,
   persistAuthSession,
@@ -169,4 +169,39 @@ test("ModelDriftReport and OperationalStatus DTO types match backend fields", ()
   };
   assert.equal(drift.feature_reports[0]?.feature_name, "department_open_backlog");
   assert.equal(ops.telemetry.worker_iterations, 7);
+});
+
+test("apiFetch serializes object bodies once and never double-stringifies JSON strings", async () => {
+  const capturedBodies: Array<string | undefined> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    capturedBodies.push(typeof init?.body === "string" ? init.body : undefined);
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  try {
+    await apiFetch("/complaints", {
+      method: "POST",
+      body: { category_code: "academic_support", confirmed_by_submitter: true },
+    });
+    await apiFetch("/complaints", {
+      method: "POST",
+      body: JSON.stringify({ category_code: "academic_support", confirmed_by_submitter: true }),
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.equal(capturedBodies.length, 2);
+  assert.deepEqual(JSON.parse(capturedBodies[0] ?? "{}"), {
+    category_code: "academic_support",
+    confirmed_by_submitter: true,
+  });
+  assert.deepEqual(JSON.parse(capturedBodies[1] ?? "{}"), {
+    category_code: "academic_support",
+    confirmed_by_submitter: true,
+  });
 });
