@@ -37,8 +37,11 @@ from app.schemas.complaint import ComplaintCreateRequest
 from app.services.policy_service import PolicyService
 
 if TYPE_CHECKING:
+    from app.ai.sentiment import SentimentAnalyzer
     from app.notifications.service import UnifiedNotificationService
+    from app.notifications.webhook_dispatcher import DepartmentWebhookDispatcher
     from app.realtime.broker import RealtimeEventBroker
+    from app.services.assignment_service import AssignmentEngineService, AssignmentExecutionResult
     from app.services.observability_service import ObservabilityService
 
 _service_logger = logging.getLogger(f"{APP_LOGGER_NAME}.complaints")
@@ -73,6 +76,9 @@ class ComplaintService:
         notification_service: UnifiedNotificationService | None = None,
         realtime_broker: RealtimeEventBroker | None = None,
         observability_service: ObservabilityService | None = None,
+        department_webhook_dispatcher: DepartmentWebhookDispatcher | None = None,
+        sentiment_analyzer: SentimentAnalyzer | None = None,
+        assignment_service: AssignmentEngineService | None = None,
     ) -> None:
         self._repository = repository
         self._audit_sink = audit_sink
@@ -94,6 +100,9 @@ class ComplaintService:
         self._notification_service = notification_service
         self._realtime_broker = realtime_broker
         self._observability = observability_service
+        self._department_webhooks = department_webhook_dispatcher
+        self._sentiment_analyzer = sentiment_analyzer
+        self._assignment_service = assignment_service
 
     def get_categories(self) -> tuple[CategoryOption, ...]:
         """Return configured fallback categories synchronously."""
@@ -343,6 +352,8 @@ class ComplaintService:
 
         policy_dept: str | None = None
         policy_sensitive = False
+        auto_resolution_proposed = False
+        assignment_result: AssignmentExecutionResult | None = None
         async with self._tx.transaction():
             persisted = await self._repository.create(record)
             if persisted.complaint_id == complaint_id:
@@ -379,7 +390,7 @@ class ComplaintService:
                             complaint_id=persisted.complaint_id,
                             category_code=persisted.category_code,
                             subcategory_code=category.subcategory_code,
-                            classification_confidence=None,
+                            classification_confidence=payload.classification_confidence,
                             requested_by_actor_id=(
                                 f"{persisted.originating_channel.value}:{masked_ref}"
                             ),
@@ -388,9 +399,85 @@ class ComplaintService:
                         ),
                         request_id=request_id,
                     )
-                    if decision.selected_department is not None:
+                    if self._assignment_service is not None:
+                        assignment_result = await self._assignment_service.route_new_complaint(
+                            complaint=persisted,
+                            decision=decision,
+                            subcategory_code=category.subcategory_code,
+                            requested_by_actor_id=(
+                                f"{persisted.originating_channel.value}:{masked_ref}"
+                            ),
+                            request_id=request_id,
+                            now=now,
+                        )
+                        persisted = assignment_result.complaint
+                        policy_dept = persisted.assigned_department_code
+                    elif decision.selected_department is not None:
                         policy_dept = decision.selected_department.department_code
+                        persisted = await self._repository.assign_complaint(
+                            complaint_id=persisted.complaint_id,
+                            department_code=policy_dept,
+                            officer_id=decision.selected_department.default_assignee,
+                            new_status=persisted.status,
+                            assigned_at=now,
+                        )
+
+                    if (
+                        policy_dept is not None
+                        and decision.selected_department is not None
+                        and decision.auto_resolution_allowed
+                        and not decision.requires_human_review
+                        and not decision.sensitive
+                    ):
+                        auto_summary = (
+                            "Automated policy-eligible resolution proposed for routine "
+                            f"'{persisted.category_label}' grievance "
+                            f"(Policy {decision.policy_version}). "
+                            "Please confirm if resolved or dispute to reopen."
+                        )
+                        persisted = await self._repository.propose_resolution(
+                            complaint_id=persisted.complaint_id,
+                            resolution_summary=auto_summary,
+                            proposed_by="ai_system",
+                            proposed_at=now,
+                        )
+                        await self._audit_sink.record(
+                            AuditEntry(
+                                complaint_id=persisted.complaint_id,
+                                actor_type=ActorType.AI_SYSTEM,
+                                actor_id="ai_auto_resolution",
+                                component_id="ai_auto_resolution",
+                                action="resolution_proposed",
+                                timestamp=now,
+                                reason=(
+                                    "Routine grievance satisfied deterministic policy "
+                                    "auto-resolution rules; awaiting citizen confirm."
+                                ),
+                                request_id=request_id,
+                                metadata={
+                                    "policy_decision_id": str(decision.decision_id),
+                                    "department_code": policy_dept,
+                                },
+                            )
+                        )
+                        auto_resolution_proposed = True
                     policy_sensitive = decision.sensitive
+            if persisted.complaint_id == complaint_id and self._sentiment_analyzer is not None:
+                try:
+                    sent = self._sentiment_analyzer.analyze(persisted.description)
+                    if sent is not None:
+                        persisted = await self._repository.update_sentiment(
+                            complaint_id=persisted.complaint_id,
+                            sentiment_label=sent.label,
+                            sentiment_confidence=sent.confidence,
+                            sentiment_provider=sent.provider,
+                            analyzed_at=sent.analyzed_at,
+                        )
+                except Exception as exc:
+                    _service_logger.warning(
+                        "Non-authoritative sentiment analysis skipped safely",
+                        extra={"context": {"error_type": type(exc).__name__}},
+                    )
             if persisted.complaint_id == complaint_id and self._realtime_broker is not None:
                 broker = self._realtime_broker
                 comp_ref = persisted
@@ -445,6 +532,38 @@ class ComplaintService:
                     department_code=policy_dept,
                     idempotency_prefix=f"reg:{persisted.complaint_id}",
                     request_id=request_id,
+                )
+                if auto_resolution_proposed:
+                    await self._notification_service.notify_event(
+                        event_type=NotificationEventType.RESOLUTION_PROPOSED,
+                        recipient_user_ref=persisted.channel_user_ref,
+                        originating_channel=persisted.originating_channel,
+                        complaint_id=persisted.complaint_id,
+                        category_code=persisted.category_code,
+                        language=persisted.language,
+                        status_label=persisted.status.value,
+                        department_code=policy_dept,
+                        idempotency_prefix=f"autores:{persisted.complaint_id}",
+                        request_id=request_id,
+                    )
+            if self._assignment_service is not None and assignment_result is not None:
+                await self._assignment_service.dispatch_post_commit_side_effects(
+                    assignment_result,
+                    request_id=request_id,
+                    notify_citizen_assigned=False,
+                )
+            elif self._department_webhooks is not None and policy_dept is not None:
+                await self._department_webhooks.dispatch_complaint_event(
+                    complaint_id=persisted.complaint_id,
+                    department_code=policy_dept,
+                    event_type="complaint.routed",
+                    complaint_status=persisted.status.value,
+                    idempotency_key=f"deptwh:{persisted.complaint_id}:routed:{policy_dept}",
+                    metadata={
+                        "category_code": persisted.category_code,
+                        "urgency": persisted.urgency.value,
+                        "assigned_officer_id": persisted.assigned_officer_id,
+                    },
                 )
             if self._observability is not None:
                 try:

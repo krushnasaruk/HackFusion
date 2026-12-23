@@ -6,7 +6,9 @@ from dataclasses import dataclass
 
 from app.ai.providers.base import AIModelProvider
 from app.ai.providers.factory import build_ai_provider
+from app.ai.sentiment import SentimentAnalyzer
 from app.ai.services.ai_triage_service import AITriageService
+from app.ai.stt import SpeechToTextProvider, build_stt_provider
 from app.channels.intake_service import UnifiedChannelIntakeService
 from app.channels.telegram.adapter import PTBBotReplySender, TelegramBotAdapter
 from app.channels.telegram.conversation import ConversationStore, InMemoryConversationStore
@@ -34,6 +36,10 @@ from app.historical.services.duplicate_detection_service import DuplicateDetecti
 from app.historical.services.import_service import HistoricalImportService
 from app.historical.services.incident_service import IncidentService
 from app.historical.services.retrieval_service import HistoricalRetrievalService
+from app.infrastructure.assignment_repository import (
+    InMemoryAssignmentRepository,
+    PostgreSQLAssignmentRepository,
+)
 from app.infrastructure.audit import InMemoryAuditSink
 from app.infrastructure.auth import build_auth_verifier
 from app.infrastructure.clock import SystemClock
@@ -74,6 +80,7 @@ from app.infrastructure.telemetry_repository import (
     InMemoryTelemetryRepository,
     PostgreSQLTelemetryRepository,
 )
+from app.interfaces.assignment import AssignmentRepository
 from app.interfaces.audit import AuditSink
 from app.interfaces.auth import AuthVerifier
 from app.interfaces.clock import Clock
@@ -103,11 +110,18 @@ from app.notifications.channels import (
     WhatsAppNotificationSender,
 )
 from app.notifications.service import UnifiedNotificationService
+from app.notifications.webhook_dispatcher import (
+    DepartmentWebhookDeliveryRepository,
+    DepartmentWebhookDispatcher,
+    InMemoryDepartmentWebhookDeliveryRepository,
+    PostgreSQLDepartmentWebhookDeliveryRepository,
+)
 from app.ops.tracker import OperationalMetricsTracker
 from app.prediction.services.prioritization_service import PrioritizationService
 from app.prediction.services.recurrence_prediction_service import RecurrencePredictionService
 from app.prediction.services.sla_prediction_service import SLAPredictionService
 from app.realtime.broker import RealtimeEventBroker
+from app.services.assignment_service import AssignmentEngineService
 from app.services.complaint_service import ComplaintService, resolve_category_catalogue
 from app.services.complaint_workflow_service import ComplaintWorkflowService
 from app.services.master_data_service import MasterDataService
@@ -130,6 +144,7 @@ class ServiceContainer:
     auth_verifier: AuthVerifier
     category_repository: CategoryRepository
     complaint_repository: ComplaintRepository
+    assignment_repository: AssignmentRepository
     communication_repository: CommunicationRepository
     webhook_event_repository: WebhookEventRepository
     notification_repository: NotificationRepository
@@ -140,10 +155,12 @@ class ServiceContainer:
     historical_repository: HistoricalRepository
     prediction_repository: PredictionRepository
     ai_provider: AIModelProvider
+    stt_provider: SpeechToTextProvider
     embedding_provider: EmbeddingProvider
     embedding_service: EmbeddingService
     master_data_service: MasterDataService
     policy_service: PolicyService
+    assignment_service: AssignmentEngineService
     historical_import_service: HistoricalImportService
     historical_retrieval_service: HistoricalRetrievalService
     duplicate_detection_service: DuplicateDetectionService
@@ -156,6 +173,8 @@ class ServiceContainer:
     telemetry_repository: TelemetryRepository
     observability_service: ObservabilityService
     notification_service: UnifiedNotificationService
+    department_webhook_delivery_repository: DepartmentWebhookDeliveryRepository
+    department_webhook_dispatcher: DepartmentWebhookDispatcher
     complaint_service: ComplaintService
     complaint_workflow_service: ComplaintWorkflowService
     intake_service: UnifiedChannelIntakeService
@@ -227,6 +246,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
     audit_sink: AuditSink
     category_repository: CategoryRepository
     complaint_repository: ComplaintRepository
+    assignment_repository: AssignmentRepository
     communication_repository: CommunicationRepository
     webhook_event_repository: WebhookEventRepository
     notification_repository: NotificationRepository
@@ -239,6 +259,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
     conversation_store: ConversationStore
     whatsapp_conversation_store: ConversationStore
     telemetry_repository: TelemetryRepository
+    department_webhook_delivery_repository: DepartmentWebhookDeliveryRepository
     schema_dimensions: int
 
     if backend == "postgres":
@@ -248,6 +269,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         audit_sink = PostgreSQLAuditSink(database_manager)
         category_repository = PostgreSQLCategoryRepository(database_manager)
         complaint_repository = PostgreSQLComplaintRepository(database_manager)
+        assignment_repository = PostgreSQLAssignmentRepository(database_manager)
         communication_repository = PostgreSQLCommunicationRepository(database_manager)
         webhook_event_repository = PostgreSQLWebhookEventRepository(database_manager)
         notification_repository = PostgreSQLNotificationRepository(database_manager)
@@ -261,6 +283,9 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         )
         prediction_repository = PostgreSQLPredictionRepository(database_manager)
         telemetry_repository = PostgreSQLTelemetryRepository(database_manager)
+        department_webhook_delivery_repository = PostgreSQLDepartmentWebhookDeliveryRepository(
+            database_manager
+        )
         conversation_store = PostgreSQLConversationStore(
             database_manager,
             channel=Channel.TELEGRAM,
@@ -285,6 +310,10 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         citizen_challenge_repository = InMemoryCitizenChallengeRepository()
         worker_heartbeat_repository = InMemoryWorkerHeartbeatRepository()
         master_data_repository = InMemoryMasterDataRepository()
+        assignment_repository = InMemoryAssignmentRepository(
+            complaint_repo=complaint_repository,
+            master_data_repo=master_data_repository,
+        )
         policy_repository = InMemoryPolicyRepository(
             default_version=settings.policy_version,
             confidence_threshold=settings.policy_confidence_threshold,
@@ -302,6 +331,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         conversation_store = InMemoryConversationStore()
         whatsapp_conversation_store = InMemoryConversationStore()
         telemetry_repository = InMemoryTelemetryRepository()
+        department_webhook_delivery_repository = InMemoryDepartmentWebhookDeliveryRepository()
         schema_dimensions = settings.embedding_dimensions
 
     observability_tracer: ObservabilityTracer = (
@@ -352,8 +382,17 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         realtime_broker=realtime_broker,
         on_failure_callback=ops_tracker.record_notification_failure,
     )
+    department_webhook_dispatcher = DepartmentWebhookDispatcher(
+        delivery_repo=department_webhook_delivery_repository,
+        master_repo=master_data_repository,
+        clock=clock,
+        settings=settings,
+        observability_service=observability_service,
+    )
 
     ai_provider = build_ai_provider(settings)
+    stt_provider = build_stt_provider(settings)
+    sentiment_analyzer = SentimentAnalyzer(settings=settings, clock=clock)
     embedding_provider = build_embedding_provider(settings)
     embedding_service = EmbeddingService(
         provider=embedding_provider,
@@ -454,6 +493,20 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         historical_retrieval_service=historical_retrieval_service,
         observability_service=observability_service,
     )
+    assignment_service = AssignmentEngineService(
+        complaint_repository=complaint_repository,
+        assignment_repository=assignment_repository,
+        master_data_repository=master_data_repository,
+        audit_sink=audit_sink,
+        clock=clock,
+        transaction_manager=transaction_manager,
+        policy_repository=policy_repository,
+        policy_service=policy_service,
+        prediction_repository=prediction_repository,
+        notification_service=notification_service,
+        realtime_broker=realtime_broker,
+        department_webhook_dispatcher=department_webhook_dispatcher,
+    )
     complaint_service = ComplaintService(
         repository=complaint_repository,
         audit_sink=audit_sink,
@@ -466,6 +519,9 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         notification_service=notification_service,
         realtime_broker=realtime_broker,
         observability_service=observability_service,
+        department_webhook_dispatcher=department_webhook_dispatcher,
+        sentiment_analyzer=sentiment_analyzer,
+        assignment_service=assignment_service,
     )
     complaint_workflow_service = ComplaintWorkflowService(
         complaint_repository=complaint_repository,
@@ -483,6 +539,8 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         notification_service=notification_service,
         realtime_broker=realtime_broker,
         transaction_manager=transaction_manager,
+        department_webhook_dispatcher=department_webhook_dispatcher,
+        assignment_service=assignment_service,
     )
     intake_service = UnifiedChannelIntakeService(
         complaint_service=complaint_service,
@@ -511,6 +569,8 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         handler=telegram_handler,
         bot_token=settings.telegram_bot_token,
         reply_sender=telegram_reply_sender,
+        stt_provider=stt_provider,
+        settings=settings,
     )
     whatsapp_handler = WhatsAppUpdateHandler(
         intake_service=intake_service,
@@ -536,6 +596,7 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         auth_verifier=auth_verifier,
         category_repository=category_repository,
         complaint_repository=complaint_repository,
+        assignment_repository=assignment_repository,
         communication_repository=communication_repository,
         webhook_event_repository=webhook_event_repository,
         notification_repository=notification_repository,
@@ -546,10 +607,12 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         historical_repository=historical_repository,
         prediction_repository=prediction_repository,
         ai_provider=ai_provider,
+        stt_provider=stt_provider,
         embedding_provider=embedding_provider,
         embedding_service=embedding_service,
         master_data_service=master_data_service,
         policy_service=policy_service,
+        assignment_service=assignment_service,
         historical_import_service=historical_import_service,
         historical_retrieval_service=historical_retrieval_service,
         duplicate_detection_service=duplicate_detection_service,
@@ -562,6 +625,8 @@ def build_default_container(settings: Settings) -> ServiceContainer:
         telemetry_repository=telemetry_repository,
         observability_service=observability_service,
         notification_service=notification_service,
+        department_webhook_delivery_repository=department_webhook_delivery_repository,
+        department_webhook_dispatcher=department_webhook_dispatcher,
         complaint_service=complaint_service,
         complaint_workflow_service=complaint_workflow_service,
         intake_service=intake_service,

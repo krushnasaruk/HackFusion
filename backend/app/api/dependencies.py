@@ -9,6 +9,7 @@ from fastapi import Depends, Header, Request
 
 from app.ai.providers.base import AIModelProvider
 from app.ai.services.ai_triage_service import AITriageService
+from app.ai.stt import SpeechToTextProvider
 from app.api.container import ServiceContainer
 from app.channels.telegram.adapter import TelegramBotAdapter
 from app.channels.telegram.conversation import ConversationStore
@@ -22,6 +23,7 @@ from app.historical.services.duplicate_detection_service import DuplicateDetecti
 from app.historical.services.import_service import HistoricalImportService
 from app.historical.services.incident_service import IncidentService
 from app.historical.services.retrieval_service import HistoricalRetrievalService
+from app.interfaces.assignment import AssignmentRepository
 from app.interfaces.audit import AuditSink
 from app.interfaces.auth import AuthVerifier
 from app.interfaces.clock import Clock
@@ -46,6 +48,7 @@ from app.prediction.services.prioritization_service import PrioritizationService
 from app.prediction.services.recurrence_prediction_service import RecurrencePredictionService
 from app.prediction.services.sla_prediction_service import SLAPredictionService
 from app.realtime.broker import RealtimeEventBroker
+from app.services.assignment_service import AssignmentEngineService
 from app.services.complaint_service import ComplaintService
 from app.services.complaint_workflow_service import ComplaintWorkflowService
 from app.services.health_service import HealthService
@@ -146,6 +149,13 @@ def get_master_data_service(
 ) -> MasterDataService:
     """Provide active MasterDataService."""
     return container.master_data_service
+
+
+def get_stt_provider(
+    container: Annotated[ServiceContainer, Depends(get_container)],
+) -> SpeechToTextProvider:
+    """Provide active SpeechToTextProvider."""
+    return container.stt_provider
 
 
 def get_policy_service(
@@ -272,6 +282,20 @@ def get_complaint_workflow_service(
 ) -> ComplaintWorkflowService:
     """Provide active ComplaintWorkflowService."""
     return container.complaint_workflow_service
+
+
+def get_assignment_repository(
+    container: Annotated[ServiceContainer, Depends(get_container)],
+) -> AssignmentRepository:
+    """Provide active AssignmentRepository."""
+    return container.assignment_repository
+
+
+def get_assignment_service(
+    container: Annotated[ServiceContainer, Depends(get_container)],
+) -> AssignmentEngineService:
+    """Provide active AssignmentEngineService."""
+    return container.assignment_service
 
 
 def get_notification_service(

@@ -1,0 +1,9 @@
+category_code,category_name,subcategory_code,subcategory_name,department_code,is_sensitive,requires_identity_hiding,requires_human_review,auto_resolution_allowed,default_sla_days,is_active
+academic_support,Academic & Classes,,,SYNTH_ACADEMIC_AFFAIRS,false,false,false,false,3,true
+academic_support,Academic & Classes,timetable_copy,Timetable Copy Request,SYNTH_ACADEMIC_AFFAIRS,false,false,false,true,1,true
+facilities_maintenance,Facilities & Maintenance,,,SYNTH_FACILITIES_MAINT,false,false,false,false,3,true
+facilities_maintenance,Facilities & Maintenance,routine_lighting,Routine Classroom Lighting Replacement,SYNTH_FACILITIES_MAINT,false,false,false,true,2,true
+hostel_dining,Hostel & Dining,,,SYNTH_HOSTEL_DINING,false,false,false,false,2,true
+administration_records,Administration & Records,,,SYNTH_ADMIN_RECORDS,false,false,false,false,5,true
+other_general,Other / General,,,SYNTH_GENERAL_TRIAGE,false,false,true,false,3,true
+other_general,Other / General,sensitive_safety,Sensitive Safety or Harassment Report,SYNTH_GENERAL_TRIAGE,true,true,true,false,1,true

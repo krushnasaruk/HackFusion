@@ -7,10 +7,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, status
 
-from app.api.dependencies import get_complaint_workflow_service, require_roles
+from app.api.dependencies import (
+    get_assignment_service,
+    get_clock,
+    get_complaint_workflow_service,
+    require_roles,
+)
 from app.core.logging import request_id_var
 from app.core.security import ActorContext
-from app.models.enums import Channel, ComplaintStatus, Role
+from app.interfaces.clock import Clock
+from app.models.assignment import DepartmentOfficerRecord
+from app.models.enums import Channel, ComplaintStatus, Role, RoutingStatus
 from app.schemas.phase8 import (
     AssignComplaintRequest,
     ChangeComplaintStatusRequest,
@@ -19,16 +26,30 @@ from app.schemas.phase8 import (
     CitizenComplaintListResponse,
     CitizenComplaintSummaryItem,
     CitizenDisputeResolutionRequest,
+    ComplaintAssignmentHistoryResponse,
+    ComplaintAssignmentResponse,
     ComplaintCommunicationResponse,
+    DepartmentOfficerResponse,
+    DepartmentOfficerUpsertRequest,
+    DepartmentWorkloadResponse,
     EscalateComplaintRequest,
     InternalNoteRequest,
+    OfficerCsvImportRequest,
     OfficerDashboardSummaryResponse,
+    OfficerImportSummaryResponse,
+    OfficerListResponse,
+    OfficerWorkloadResponse,
     ProposeResolutionRequest,
+    ReclassifyComplaintRequest,
     RequestClarificationRequest,
+    StaffAssignmentMutationResponse,
     StaffComplaintDetailResponse,
     StaffComplaintListItemResponse,
     StaffComplaintListResponse,
+    UnassignOfficerRequest,
+    WorkloadsDashboardResponse,
 )
+from app.services.assignment_service import AssignmentEngineService
 from app.services.complaint_workflow_service import ComplaintWorkflowService
 
 staff_router = APIRouter(tags=["officer-dashboard"])
@@ -58,6 +79,8 @@ async def list_staff_complaints(
     search: Annotated[str | None, Query(max_length=120)] = None,
     category_code: Annotated[str | None, Query(max_length=64)] = None,
     department_code: Annotated[str | None, Query(max_length=64)] = None,
+    assigned_officer_id: Annotated[str | None, Query(max_length=128)] = None,
+    routing_status: Annotated[RoutingStatus | None, Query()] = None,
     complaint_status: Annotated[ComplaintStatus | None, Query(alias="status")] = None,
     urgency: Annotated[str | None, Query(max_length=16)] = None,
     originating_channel: Annotated[Channel | None, Query()] = None,
@@ -75,6 +98,8 @@ async def list_staff_complaints(
         search=search,
         category_code=category_code,
         department_code=department_code,
+        assigned_officer_id=assigned_officer_id,
+        routing_status=routing_status,
         status=complaint_status,
         urgency=urgency,
         originating_channel=originating_channel,
@@ -114,7 +139,7 @@ async def get_staff_complaint_detail(
 
 @staff_router.post(
     "/complaints/{complaint_id}/assign",
-    response_model=CitizenComplaintSummaryItem,
+    response_model=StaffAssignmentMutationResponse,
 )
 async def assign_complaint(
     complaint_id: str,
@@ -125,7 +150,7 @@ async def assign_complaint(
         Depends(require_roles(Role.OFFICER, Role.SUPERVISOR, Role.ADMIN)),
     ],
     workflow_service: Annotated[ComplaintWorkflowService, Depends(get_complaint_workflow_service)],
-) -> CitizenComplaintSummaryItem:
+) -> StaffAssignmentMutationResponse:
     """Assign complaint to a department and/or officer cleanly with audit and notification."""
     req_id = getattr(request.state, "request_id", None) or request_id_var.get()
     updated = await workflow_service.assign_complaint(
@@ -134,9 +159,199 @@ async def assign_complaint(
         department_code=payload.department_code,
         officer_id=payload.officer_id,
         reason=payload.reason,
+        internal_remark=payload.internal_remark,
+        expected_version=payload.expected_version,
         request_id=req_id,
     )
-    return CitizenComplaintSummaryItem.from_record(updated)
+    return StaffAssignmentMutationResponse.from_record(updated)
+
+
+@staff_router.post(
+    "/complaints/{complaint_id}/unassign-officer",
+    response_model=StaffAssignmentMutationResponse,
+)
+async def unassign_complaint_officer(
+    complaint_id: str,
+    payload: UnassignOfficerRequest,
+    request: Request,
+    actor: Annotated[
+        ActorContext,
+        Depends(require_roles(Role.SUPERVISOR, Role.ADMIN)),
+    ],
+    assignment_service: Annotated[AssignmentEngineService, Depends(get_assignment_service)],
+) -> StaffAssignmentMutationResponse:
+    """Clear officer assignment cleanly while preserving department queue ownership."""
+    req_id = getattr(request.state, "request_id", None) or request_id_var.get()
+    updated = await assignment_service.unassign_officer(
+        actor,
+        complaint_id=complaint_id,
+        reason=payload.reason,
+        internal_remark=payload.internal_remark,
+        expected_version=payload.expected_version,
+        request_id=req_id,
+    )
+    return StaffAssignmentMutationResponse.from_record(updated)
+
+
+@staff_router.post(
+    "/complaints/{complaint_id}/reclassify",
+    response_model=StaffAssignmentMutationResponse,
+)
+async def reclassify_complaint_category(
+    complaint_id: str,
+    payload: ReclassifyComplaintRequest,
+    request: Request,
+    actor: Annotated[
+        ActorContext,
+        Depends(require_roles(Role.SUPERVISOR, Role.ADMIN)),
+    ],
+    assignment_service: Annotated[AssignmentEngineService, Depends(get_assignment_service)],
+) -> StaffAssignmentMutationResponse:
+    """Reclassify complaint category and re-evaluate deterministic policy + routing."""
+    req_id = getattr(request.state, "request_id", None) or request_id_var.get()
+    updated = await assignment_service.reclassify_category(
+        actor,
+        complaint_id=complaint_id,
+        new_category_code=payload.category_code,
+        new_subcategory_code=payload.subcategory_code,
+        reason=payload.reason,
+        internal_remark=payload.internal_remark,
+        expected_version=payload.expected_version,
+        request_id=req_id,
+    )
+    return StaffAssignmentMutationResponse.from_record(updated)
+
+
+@staff_router.get(
+    "/complaints/{complaint_id}/assignments",
+    response_model=ComplaintAssignmentHistoryResponse,
+)
+async def get_complaint_assignment_history(
+    complaint_id: str,
+    actor: Annotated[
+        ActorContext,
+        Depends(require_roles(Role.OFFICER, Role.SUPERVISOR, Role.ADMIN)),
+    ],
+    assignment_service: Annotated[AssignmentEngineService, Depends(get_assignment_service)],
+) -> ComplaintAssignmentHistoryResponse:
+    """Retrieve immutable assignment and routing history for one scoped complaint."""
+    entries = await assignment_service.list_assignment_history(actor, complaint_id=complaint_id)
+    return ComplaintAssignmentHistoryResponse(
+        complaint_id=complaint_id.strip().upper(),
+        items=[ComplaintAssignmentResponse.from_record(e) for e in entries],
+    )
+
+
+@staff_router.get("/staff/officers", response_model=OfficerListResponse)
+async def list_staff_officers(
+    actor: Annotated[
+        ActorContext,
+        Depends(require_roles(Role.OFFICER, Role.SUPERVISOR, Role.ADMIN)),
+    ],
+    assignment_service: Annotated[AssignmentEngineService, Depends(get_assignment_service)],
+    department_code: Annotated[str | None, Query(max_length=64)] = None,
+    include_inactive: Annotated[bool, Query()] = False,
+) -> OfficerListResponse:
+    """List authorized department officer directory entries scoped to caller privileges."""
+    officers = await assignment_service.list_officers_for_staff(
+        actor,
+        department_code=department_code,
+        include_inactive=include_inactive,
+    )
+    return OfficerListResponse(
+        items=[DepartmentOfficerResponse.from_record(o) for o in officers],
+        total=len(officers),
+    )
+
+
+@staff_router.get("/staff/workloads", response_model=WorkloadsDashboardResponse)
+async def get_staff_workloads(
+    actor: Annotated[
+        ActorContext,
+        Depends(require_roles(Role.OFFICER, Role.SUPERVISOR, Role.ADMIN)),
+    ],
+    assignment_service: Annotated[AssignmentEngineService, Depends(get_assignment_service)],
+    department_code: Annotated[str | None, Query(max_length=64)] = None,
+    include_inactive: Annotated[bool, Query()] = False,
+) -> WorkloadsDashboardResponse:
+    """Return live RBAC-scoped officer and department workload & capacity telemetry."""
+    officers, departments = await assignment_service.get_workloads_for_staff(
+        actor,
+        department_code=department_code,
+        include_inactive=include_inactive,
+    )
+    return WorkloadsDashboardResponse(
+        officers=[OfficerWorkloadResponse.from_summary(o) for o in officers],
+        departments=[DepartmentWorkloadResponse.from_summary(d) for d in departments],
+    )
+
+
+@staff_router.post(
+    "/admin/officers",
+    response_model=DepartmentOfficerResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def upsert_admin_officer(
+    payload: DepartmentOfficerUpsertRequest,
+    request: Request,
+    actor: Annotated[
+        ActorContext,
+        Depends(require_roles(Role.ADMIN)),
+    ],
+    assignment_service: Annotated[AssignmentEngineService, Depends(get_assignment_service)],
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> DepartmentOfficerResponse:
+    """Create or update a department officer directory record (admin only)."""
+    now = clock.now_utc()
+    req_id = getattr(request.state, "request_id", None) or request_id_var.get()
+    stored = await assignment_service.upsert_officer(
+        actor,
+        officer=DepartmentOfficerRecord(
+            officer_id=payload.officer_id,
+            display_name=payload.display_name,
+            department_code=payload.department_code,
+            jurisdiction=payload.jurisdiction,
+            taluka=payload.taluka,
+            category_specializations=tuple(payload.category_specializations),
+            is_supervisor=payload.is_supervisor,
+            is_active=payload.is_active,
+            is_available=payload.is_available,
+            max_active_workload=payload.max_active_workload,
+            source_version=payload.source_version,
+            created_at=now,
+            updated_at=now,
+        ),
+        request_id=req_id,
+    )
+    return DepartmentOfficerResponse.from_record(stored)
+
+
+@staff_router.post(
+    "/admin/officers/import-csv",
+    response_model=OfficerImportSummaryResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def import_admin_officers_csv(
+    payload: OfficerCsvImportRequest,
+    request: Request,
+    actor: Annotated[
+        ActorContext,
+        Depends(require_roles(Role.ADMIN)),
+    ],
+    assignment_service: Annotated[AssignmentEngineService, Depends(get_assignment_service)],
+) -> OfficerImportSummaryResponse:
+    """Idempotently import department officers from validated CSV (admin only)."""
+    req_id = getattr(request.state, "request_id", None) or request_id_var.get()
+    summary = await assignment_service.import_officers_csv(
+        actor,
+        csv_text=payload.csv_text,
+        request_id=req_id,
+    )
+    return OfficerImportSummaryResponse(
+        officers_upserted=summary.officers_upserted,
+        source_version=summary.source_version,
+        officer_ids=list(summary.officer_ids),
+    )
 
 
 @staff_router.post(

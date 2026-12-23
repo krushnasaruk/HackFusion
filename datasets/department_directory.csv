@@ -1,0 +1,6 @@
+department_code,department_name,jurisdiction,taluka,description,is_active
+SYNTH_ACADEMIC_AFFAIRS,Synthetic Academic Affairs Office,Synthetic Campus Zone,Taluka Alpha,[SYNTHETIC DEMO] Demonstration department handling Academic & Classes grievances.,true
+SYNTH_FACILITIES_MAINT,Synthetic Facilities & Maintenance Unit,Synthetic Campus Zone,Taluka Alpha,[SYNTHETIC DEMO] Demonstration department handling campus electricity water and infrastructure grievances.,true
+SYNTH_HOSTEL_DINING,Synthetic Hostel & Dining Operations,Synthetic Campus Zone,Taluka Alpha,[SYNTHETIC DEMO] Demonstration department handling hostel rooms dining and mess grievances.,true
+SYNTH_ADMIN_RECORDS,Synthetic Administration & Records Cell,Synthetic Campus Zone,Taluka Alpha,[SYNTHETIC DEMO] Demonstration department handling certificates transcripts and administrative records.,true
+SYNTH_GENERAL_TRIAGE,Synthetic General Grievance Triage Desk,Synthetic Campus Zone,Taluka Alpha,[SYNTHETIC DEMO] Demonstration department for general or sensitive multi-unit grievances.,true

@@ -1,0 +1,6 @@
+category_code,department_code,priority,is_primary,is_active,default_assignee
+academic_support,SYNTH_ACADEMIC_AFFAIRS,1,true,true,synth_officer_academic
+facilities_maintenance,SYNTH_FACILITIES_MAINT,1,true,true,synth_officer_facilities
+hostel_dining,SYNTH_HOSTEL_DINING,1,true,true,synth_officer_hostel
+administration_records,SYNTH_ADMIN_RECORDS,1,true,true,synth_officer_admin
+other_general,SYNTH_GENERAL_TRIAGE,1,true,true,synth_officer_general

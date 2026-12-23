@@ -1,0 +1,16 @@
+officer_id,display_name,department_code,jurisdiction,taluka,category_specializations,is_supervisor,is_active,is_available,max_active_workload,source_version
+synth_officer_academic,[SYNTHETIC DEMO] Academic Officer A,SYNTH_ACADEMIC_AFFAIRS,Synthetic Campus Zone,Taluka Alpha,academic_support|timetable_copy,false,true,true,8,synthetic-demo-v1
+synth_officer_academic_b,[SYNTHETIC DEMO] Academic Officer B,SYNTH_ACADEMIC_AFFAIRS,Synthetic Campus Zone,Taluka Alpha,academic_support,false,true,true,8,synthetic-demo-v1
+synth_sup_academic,[SYNTHETIC DEMO] Academic Supervisor,SYNTH_ACADEMIC_AFFAIRS,Synthetic Campus Zone,Taluka Alpha,academic_support,true,true,false,12,synthetic-demo-v1
+synth_officer_facilities,[SYNTHETIC DEMO] Facilities Officer A,SYNTH_FACILITIES_MAINT,Synthetic Campus Zone,Taluka Alpha,facilities_maintenance|routine_lighting,false,true,true,8,synthetic-demo-v1
+synth_officer_facilities_b,[SYNTHETIC DEMO] Facilities Officer B,SYNTH_FACILITIES_MAINT,Synthetic Campus Zone,Taluka Alpha,facilities_maintenance,false,true,true,8,synthetic-demo-v1
+synth_sup_facilities,[SYNTHETIC DEMO] Facilities Supervisor,SYNTH_FACILITIES_MAINT,Synthetic Campus Zone,Taluka Alpha,facilities_maintenance,true,true,false,12,synthetic-demo-v1
+synth_officer_hostel,[SYNTHETIC DEMO] Hostel Officer A,SYNTH_HOSTEL_DINING,Synthetic Campus Zone,Taluka Alpha,hostel_dining,false,true,true,8,synthetic-demo-v1
+synth_officer_hostel_b,[SYNTHETIC DEMO] Hostel Officer B,SYNTH_HOSTEL_DINING,Synthetic Campus Zone,Taluka Alpha,hostel_dining,false,true,true,8,synthetic-demo-v1
+synth_sup_hostel,[SYNTHETIC DEMO] Hostel Supervisor,SYNTH_HOSTEL_DINING,Synthetic Campus Zone,Taluka Alpha,hostel_dining,true,true,false,12,synthetic-demo-v1
+synth_officer_admin,[SYNTHETIC DEMO] Administration Officer A,SYNTH_ADMIN_RECORDS,Synthetic Campus Zone,Taluka Alpha,administration_records,false,true,true,8,synthetic-demo-v1
+synth_officer_admin_b,[SYNTHETIC DEMO] Administration Officer B,SYNTH_ADMIN_RECORDS,Synthetic Campus Zone,Taluka Alpha,administration_records,false,true,true,8,synthetic-demo-v1
+synth_sup_admin,[SYNTHETIC DEMO] Administration Supervisor,SYNTH_ADMIN_RECORDS,Synthetic Campus Zone,Taluka Alpha,administration_records,true,true,false,12,synthetic-demo-v1
+synth_officer_general,[SYNTHETIC DEMO] General Triage Officer A,SYNTH_GENERAL_TRIAGE,Synthetic Campus Zone,Taluka Alpha,other_general|sensitive_safety,false,true,true,8,synthetic-demo-v1
+synth_officer_general_b,[SYNTHETIC DEMO] General Triage Officer B,SYNTH_GENERAL_TRIAGE,Synthetic Campus Zone,Taluka Alpha,other_general,false,true,true,8,synthetic-demo-v1
+synth_sup_general,[SYNTHETIC DEMO] General Triage Supervisor,SYNTH_GENERAL_TRIAGE,Synthetic Campus Zone,Taluka Alpha,other_general,true,true,false,12,synthetic-demo-v1
