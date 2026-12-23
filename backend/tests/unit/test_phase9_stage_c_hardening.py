@@ -191,7 +191,7 @@ async def test_c2_c3_c5_department_scoping_ops_incidents_headers_and_ws() -> Non
             confirmed_by_submitter=True,
         )
     )
-    assert c_hostel.assigned_department_code is None
+    assert c_hostel.assigned_department_code == "hostel"
     decs = await container.policy_repository.list_decisions_for_complaint(
         c_hostel.complaint_id, limit=1
     )

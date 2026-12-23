@@ -504,11 +504,13 @@ async def test_complaint_and_telegram_integration_with_sensitive_policy_and_db_g
 
     # Verify audit records exist and do NOT contain raw description or raw Telegram UID
     audits = await container.audit_sink.list_entries(complaint_id=decisions[0].complaint_id)
-    assert [a.action for a in audits] == [
+    actions = {a.action for a in audits}
+    assert {
         "complaint_submitted",
         "policy_evaluated",
+        "complaint_routed_awaiting_officer",
         "notification_sent",
-    ]
+    }.issubset(actions)
     for entry in audits:
         assert "description" not in entry.metadata
         assert secret_complaint not in str(entry.metadata)

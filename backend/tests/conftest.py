@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 
 from app.ai.providers.base import AIModelProvider
 from app.ai.providers.factory import build_ai_provider
+from app.ai.sentiment import SentimentAnalyzer
 from app.ai.services.ai_triage_service import AITriageService
+from app.ai.stt import build_stt_provider
 from app.api.container import ServiceContainer
 from app.channels.intake_service import UnifiedChannelIntakeService
 from app.channels.telegram.adapter import TelegramBotAdapter
@@ -30,6 +32,7 @@ from app.historical.services.duplicate_detection_service import DuplicateDetecti
 from app.historical.services.import_service import HistoricalImportService
 from app.historical.services.incident_service import IncidentService
 from app.historical.services.retrieval_service import HistoricalRetrievalService
+from app.infrastructure.assignment_repository import InMemoryAssignmentRepository
 from app.infrastructure.audit import InMemoryAuditSink
 from app.infrastructure.auth import FailClosedAuthVerifier, build_auth_verifier
 from app.infrastructure.complaint_repository import (
@@ -63,11 +66,16 @@ from app.notifications.channels import (
     WhatsAppNotificationSender,
 )
 from app.notifications.service import UnifiedNotificationService
+from app.notifications.webhook_dispatcher import (
+    DepartmentWebhookDispatcher,
+    InMemoryDepartmentWebhookDeliveryRepository,
+)
 from app.ops.tracker import OperationalMetricsTracker
 from app.prediction.services.prioritization_service import PrioritizationService
 from app.prediction.services.recurrence_prediction_service import RecurrencePredictionService
 from app.prediction.services.sla_prediction_service import SLAPredictionService
 from app.realtime.broker import RealtimeEventBroker
+from app.services.assignment_service import AssignmentEngineService
 from app.services.complaint_service import ComplaintService
 from app.services.complaint_workflow_service import ComplaintWorkflowService
 from app.services.master_data_service import MasterDataService
@@ -163,6 +171,8 @@ def make_test_container(
     )
     ops_tracker = OperationalMetricsTracker()
     resolved_ai_provider = ai_provider or build_ai_provider(settings)
+    stt_provider = build_stt_provider(settings)
+    sentiment_analyzer = SentimentAnalyzer(settings=settings, clock=resolved_clock)
     resolved_embedding_provider = embedding_provider or build_embedding_provider(settings)
     audit_sink = InMemoryAuditSink()
     category_repository = InMemoryCategoryRepository()
@@ -173,6 +183,10 @@ def make_test_container(
     citizen_challenge_repository = InMemoryCitizenChallengeRepository()
     worker_heartbeat_repository = InMemoryWorkerHeartbeatRepository()
     master_data_repository = InMemoryMasterDataRepository()
+    assignment_repository = InMemoryAssignmentRepository(
+        complaint_repo=complaint_repository,
+        master_data_repo=master_data_repository,
+    )
     policy_repository = InMemoryPolicyRepository(
         default_version=settings.policy_version,
         confidence_threshold=settings.policy_confidence_threshold,
@@ -312,6 +326,28 @@ def make_test_container(
         tracer=observability_tracer,
         historical_retrieval_service=historical_retrieval_service,
     )
+    department_webhook_delivery_repository = InMemoryDepartmentWebhookDeliveryRepository()
+    department_webhook_dispatcher = DepartmentWebhookDispatcher(
+        delivery_repo=department_webhook_delivery_repository,
+        master_repo=master_data_repository,
+        clock=resolved_clock,
+        settings=settings,
+        observability_service=observability_service,
+    )
+    assignment_service = AssignmentEngineService(
+        complaint_repository=complaint_repository,
+        assignment_repository=assignment_repository,
+        master_data_repository=master_data_repository,
+        audit_sink=audit_sink,
+        clock=resolved_clock,
+        transaction_manager=transaction_manager,
+        policy_repository=policy_repository,
+        policy_service=policy_service,
+        prediction_repository=prediction_repository,
+        notification_service=notification_service,
+        realtime_broker=realtime_broker,
+        department_webhook_dispatcher=department_webhook_dispatcher,
+    )
     complaint_service = ComplaintService(
         repository=complaint_repository,
         audit_sink=audit_sink,
@@ -323,6 +359,10 @@ def make_test_container(
         policy_service=policy_service,
         notification_service=notification_service,
         realtime_broker=realtime_broker,
+        observability_service=observability_service,
+        department_webhook_dispatcher=department_webhook_dispatcher,
+        sentiment_analyzer=sentiment_analyzer,
+        assignment_service=assignment_service,
     )
     complaint_workflow_service = ComplaintWorkflowService(
         complaint_repository=complaint_repository,
@@ -340,6 +380,8 @@ def make_test_container(
         notification_service=notification_service,
         realtime_broker=realtime_broker,
         transaction_manager=transaction_manager,
+        department_webhook_dispatcher=department_webhook_dispatcher,
+        assignment_service=assignment_service,
     )
     intake_service = UnifiedChannelIntakeService(
         complaint_service=complaint_service,
@@ -360,6 +402,8 @@ def make_test_container(
     telegram_adapter = TelegramBotAdapter(
         handler=telegram_handler,
         bot_token=settings.telegram_bot_token,
+        stt_provider=stt_provider,
+        settings=settings,
     )
     whatsapp_handler = WhatsAppUpdateHandler(
         intake_service=intake_service,
@@ -396,6 +440,7 @@ def make_test_container(
         auth_verifier=resolved_verifier,
         category_repository=category_repository,
         complaint_repository=complaint_repository,
+        assignment_repository=assignment_repository,
         communication_repository=communication_repository,
         webhook_event_repository=webhook_event_repository,
         notification_repository=notification_repository,
@@ -406,10 +451,12 @@ def make_test_container(
         historical_repository=historical_repository,
         prediction_repository=prediction_repository,
         ai_provider=resolved_ai_provider,
+        stt_provider=stt_provider,
         embedding_provider=resolved_embedding_provider,
         embedding_service=embedding_service,
         master_data_service=master_data_service,
         policy_service=policy_service,
+        assignment_service=assignment_service,
         historical_import_service=historical_import_service,
         historical_retrieval_service=historical_retrieval_service,
         duplicate_detection_service=duplicate_detection_service,
@@ -420,6 +467,8 @@ def make_test_container(
         ai_triage_service=ai_triage_service,
         realtime_broker=realtime_broker,
         notification_service=notification_service,
+        department_webhook_delivery_repository=department_webhook_delivery_repository,
+        department_webhook_dispatcher=department_webhook_dispatcher,
         complaint_service=complaint_service,
         complaint_workflow_service=complaint_workflow_service,
         intake_service=intake_service,
