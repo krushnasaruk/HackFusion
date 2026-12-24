@@ -1,9 +1,9 @@
-# HackFusion — Production Security Checklist
+# TakrarSetu — Production Security Checklist
 
 ## 1. Authentication, Tokens & Channel Binding
 
 - [x] **Fail-Closed Auth Verification:** Unauthenticated requests to protected routes return `401` with `WWW-Authenticate: Bearer`; invalid/missing `AUTH_SIGNING_SECRET` never allows bypass.
-- [x] **Development Login Lockdown:** `ENVIRONMENT=production` rejects `AUTH_DEMO_ACCOUNTS_ENABLED=true` at startup via `Settings` model validator (`backend/app/core/config.py`).
+- [x] **Development Login Lockdown:** `ENVIRONMENT=production` rejects `AUTH_DEMO_ACCOUNTS_ENABLED=true` and `AUTH_DEV_LOGIN_ENABLED=true` at startup via `Settings` model validator (`backend/app/core/config.py`).
 - [x] **JWT Hardening:** `verify_signed_token` rejects empty secrets, non-`JWT` `typ` headers, missing/expired `exp`, and `NaN`/`Infinity` JSON numeric constants (`backend/app/core/security.py`).
 - [x] **Channel-Bound Single-Use Citizen OTP Auth:**
   - `POST /api/v1/auth/citizen/challenge` dispatches a 6-digit OTP via `secrets.randbelow` over `Telegram` or `WhatsApp` only (never returns plaintext OTP in HTTP JSON; fails closed with `503` for `Web` channel).

@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.category_labels import category_labels
+from app.models.enums import Language
 from app.models.master_data import (
     CategoryDepartmentMappingRecord,
     DepartmentRecord,
@@ -19,6 +21,7 @@ class CategoryItemResponse(BaseModel):
 
     category_code: str
     category_name: str
+    labels: dict[Language, str]
     subcategory_code: str | None = None
     subcategory_name: str | None = None
     description: str = ""
@@ -37,6 +40,7 @@ class CategoryItemResponse(BaseModel):
         return cls(
             category_code=record.category_code,
             category_name=record.category_name,
+            labels=category_labels(record.category_name),
             subcategory_code=record.subcategory_code,
             subcategory_name=record.subcategory_name,
             description=record.description,

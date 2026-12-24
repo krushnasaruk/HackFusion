@@ -101,7 +101,7 @@ async def test_start_initializes_language_selection_and_portal_intro() -> None:
     actions = await handler.handle_event(_cmd("1001", "start"))
 
     assert len(actions) == 1
-    assert "HackFusion Student Grievance Redressal Portal" in actions[0].text
+    assert "Welcome to TakrarSetu, the Nanded district grievance portal." in actions[0].text
     assert actions[0].keyboard is not None
     buttons = [btn.callback_data for row in actions[0].keyboard for btn in row]
     assert buttons == ["lang:en", "lang:hi", "lang:mr"]
@@ -182,7 +182,7 @@ async def test_category_location_urgency_and_review_before_confirmation() -> Non
     assert session is not None and session.state == ConversationState.CATEGORY
 
     loc_prompt = await handler.handle_event(_cb("1004", "cat:facilities_maintenance"))
-    assert "Building A, Block B, Library, Laboratory" in loc_prompt[0].text
+    assert "near the bus stand, Shivaji Nagar, Nanded taluka" in loc_prompt[0].text
 
     # Invalid location rejected
     bad_loc = await handler.handle_event(_txt("1004", "A"))
@@ -221,7 +221,7 @@ async def test_editing_preserves_other_fields_and_returns_to_confirmation() -> N
     assert "Which field" in edit_menu[0].text
 
     prompt_loc = await handler.handle_event(_cb("1005", "edit:location"))
-    assert "Building A" in prompt_loc[0].text
+    assert "Shivaji Nagar, Nanded taluka" in prompt_loc[0].text
     updated_review = await handler.handle_event(_txt("1005", "Library Seminar Room 3"))
 
     assert "Library Seminar Room 3" in updated_review[0].text
@@ -238,7 +238,7 @@ async def test_editing_preserves_other_fields_and_returns_to_confirmation() -> N
 
     confirm_res = await handler.handle_event(_cb("1005", "action:confirm"))
     assert "HF-" in confirm_res[0].text
-    assert "awaiting institutional review" in confirm_res[0].text.lower()
+    assert "awaiting department review" in confirm_res[0].text.lower()
 
 
 async def test_repeated_confirm_taps_do_not_create_duplicate_complaints() -> None:

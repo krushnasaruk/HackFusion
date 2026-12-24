@@ -73,6 +73,231 @@ _SENSITIVE_KEYWORDS = (
 _URGENT_KEYWORDS = ("urgent", "emergency", "sparking", "fire", "immediate", "अत्यावश्यक", "तातडी")
 _HIGH_KEYWORDS = ("broken", "leaking", "bad smell", "four days", "serious", "खराब", "गळती")
 
+# Keywords per official district category. The second item is matched against the category name
+# from master data, so a group is ignored when that category is not configured.
+# Sensitive categories come first: one sensitive word outweighs any routine match.
+_DISTRICT_KEYWORDS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (
+        (
+            "child-protection",
+            "child protection",
+            "child safety",
+            "child-safety",
+            "child abuse",
+            "child labour",
+            "child marriage",
+            "बाल सुरक्षा",
+            "बाल मजदूरी",
+            "बाल विवाह",
+            "बालविवाह",
+            "बालकामगार",
+        ),
+        "child safety",
+    ),
+    (
+        (
+            "women-safety",
+            "women safety",
+            "harass",
+            "molest",
+            "stalking",
+            "eve teasing",
+            "domestic violence",
+            "छेड़छाड़",
+            "उत्पीड़न",
+            "छेडछाड",
+            "छळ",
+            "विनयभंग",
+        ),
+        "women safety",
+    ),
+    (
+        (
+            "medical-service access",
+            "medical service access",
+            "confidential medical",
+            "access to a public health service",
+            "medical confidentiality",
+            "गोपनीय चिकित्सा",
+            "गोपनीय वैद्यकीय",
+        ),
+        "confidential medical",
+    ),
+    (
+        (
+            "exposed wire",
+            "live wire",
+            "electrical cable",
+            "electric shock",
+            "sparking",
+            "hanging wire",
+            "fallen wire",
+            "electrical hazard",
+            "electrical wire",
+            "खुला तार",
+            "करंट",
+            "उघडी तार",
+            "विजेची तार",
+            "विजेचा धक्का",
+        ),
+        "exposed wire",
+    ),
+    (
+        (
+            "wrong department",
+            "belongs to another department",
+            "wrongly routed",
+            "गलत विभाग",
+            "चुकीच्या विभाग",
+        ),
+        "wrong department",
+    ),
+    (
+        (
+            "reported repeatedly",
+            "has recurred",
+            "still unresolved",
+            "unresolved",
+            "again and again",
+            "बार-बार शिकायत",
+            "बार बार शिकायत",
+            "वारंवार तक्रार",
+        ),
+        "repeated unresolved",
+    ),
+    (
+        ("public safety", "safety concern", "threat", "weapon", "violence", "धमकी", "हिंसा"),
+        "public safety concern",
+    ),
+    (
+        ("irrigation", "canal", "सिंचाई", "नहर", "सिंचन", "कालवा", "कालव्या"),
+        "irrigation support",
+    ),
+    (
+        ("agricultur", "crop", "farmer", "कृषि", "फसल", "किसान", "कृषी", "पीक", "शेतकरी"),
+        "agricultural extension",
+    ),
+    (
+        ("veterinary", "livestock", "cattle", "animal", "पशु", "जनावर", "गुरे"),
+        "veterinary service",
+    ),
+    (("ration", "राशन", "रेशन", "शिधा"), "ration shop"),
+    (("bus stop", "bus shelter", "bus stand", "बस स्टॉप", "बस स्टैंड", "बस थांबा"), "bus stop"),
+    (("school", "classroom", "विद्यालय", "स्कूल", "शाळा", "शाळे"), "government school"),
+    (
+        (
+            "land record",
+            "land entry",
+            "mutation",
+            "7/12",
+            "भूमि अभिलेख",
+            "जमीन रिकॉर्ड",
+            "सातबारा",
+            "जमिनीची नोंद",
+            "जमीन नोंद",
+        ),
+        "land record correction",
+    ),
+    (
+        ("welfare", "pension", "scholarship", "scheme", "योजना", "पेंशन", "पेन्शन"),
+        "welfare scheme",
+    ),
+    (("certificate", "प्रमाणपत्र", "प्रमाण पत्र", "दाखला"), "delayed certificate"),
+    (
+        (
+            "health centre",
+            "health center",
+            "hospital",
+            "clinic",
+            "स्वास्थ्य केंद्र",
+            "अस्पताल",
+            "आरोग्य केंद्र",
+            "रुग्णालय",
+            "दवाखाना",
+        ),
+        "health centre facility",
+    ),
+    (
+        ("public toilet", "public sanitation", "sanitation condition", "शौचालय"),
+        "unsafe public sanitation",
+    ),
+    (
+        (
+            "flood",
+            "waterlogging",
+            "storm",
+            "heavy rain",
+            "बाढ़",
+            "जलभराव",
+            "तूफान",
+            "पूर आला",
+            "वादळ",
+            "अतिवृष्टी",
+        ),
+        "localised flooding",
+    ),
+    (("drain", "gutter", "sewage", "sewer", "नाली", "सीवर", "गटार", "सांडपाणी"), "blocked drainage"),
+    (
+        ("streetlight", "street light", "street lamp", "स्ट्रीट लाइट", "पथदिवा", "पथदिवे"),
+        "streetlight not working",
+    ),
+    (("gram panchayat", "village-level", "ग्राम पंचायत", "ग्रामपंचायत"), "gram panchayat"),
+    (("public park", "the park", "garden", "playground", "उद्यान", "पार्क"), "public park"),
+    (("footpath", "sidewalk", "pavement", "फुटपाथ", "पदपथ"), "footpath"),
+    (("pothole", "damaged road", "गड्ढ", "खड्ड"), "potholes"),
+    (
+        (
+            "water quality",
+            "quality check",
+            "dirty water",
+            "contaminated",
+            "smell in the water",
+            "unusual colour",
+            "muddy water",
+            "गंदा पानी",
+            "दूषित",
+            "गढूळ",
+            "अशुद्ध",
+        ),
+        "water quality",
+    ),
+    (
+        ("pipeline", "water pipe", "leaking", "leakage", "पाइपलाइन", "रिसाव", "गळती"),
+        "pipeline leakage",
+    ),
+    (("water supply", "no water", "water", "पानी", "पाणी"), "irregular water supply"),
+    (
+        ("dump", "litter", "open plot", "खुले में कचरा", "उघड्यावर कचरा"),
+        "open dumping",
+    ),
+    (("waste", "garbage", "trash", "rubbish", "कचरा"), "missed waste collection"),
+    # A bare "road" is usually only the location, so it is checked last.
+    (("road", "सड़क", "रस्ता", "रस्त्या"), "potholes"),
+)
+
+# English, Hindi and Marathi spellings of the 16 talukas of Nanded district.
+_TALUKAS: dict[str, tuple[str, ...]] = {
+    "Ardhapur": ("ardhapur", "अर्धापूर", "अर्धापुर"),
+    "Bhokar": ("bhokar", "भोकर"),
+    "Biloli": ("biloli", "बिलोली"),
+    "Degloor": ("degloor", "deglur", "देगलूर", "देगलुर"),
+    "Dharmabad": ("dharmabad", "धर्माबाद"),
+    "Hadgaon": ("hadgaon", "हदगाव", "हदगांव"),
+    "Himayatnagar": ("himayatnagar", "हिमायतनगर"),
+    "Kandhar": ("kandhar", "कंधार"),
+    "Kinwat": ("kinwat", "किनवट"),
+    "Loha": ("loha", "लोहा"),
+    "Mahur": ("mahur", "माहूर", "माहुर"),
+    "Mudkhed": ("mudkhed", "मुदखेड"),
+    "Mukhed": ("mukhed", "मुखेड"),
+    "Naigaon": ("naigaon", "नायगाव", "नायगांव"),
+    "Umri": ("umri", "उमरी"),
+    "Nanded": ("nanded", "नांदेड"),
+}
+_PLACE_REGEX = re.compile(
+    r"\b(?:near|at|in|around|from)\s+(?:the\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})"
+)
+
 _LOCATION_REGEXES: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"\b(hostel\s+(?:building|block|wing)\s+[a-z0-9-]+|girls\s+hostel|boys\s+hostel)\b",
@@ -171,7 +396,23 @@ def _extract_location_slots(
                 landmark = term
                 break
 
-    return ExtractedLocation(locality=locality, landmark=landmark)
+    if landmark is None and locality is None:
+        place = _PLACE_REGEX.search(cleaned)
+        locality = place.group(1) if place else None
+
+    return ExtractedLocation(locality=locality, landmark=landmark, taluka=_find_taluka(lower))
+
+
+def _find_taluka(lower: str) -> str | None:
+    for taluka, spellings in _TALUKAS.items():
+        for spelling in spellings:
+            # Whole words only for Latin spellings; Devanagari place names carry suffixes.
+            if spelling.isascii():
+                if re.search(rf"\b{spelling}\b", lower):
+                    return taluka
+            elif re.search(rf"(?<![\u0900-\u097f]){spelling}", lower):
+                return taluka
+    return None
 
 
 def _extract_duration(message: str, explicit_duration: str | None = None) -> str | None:
@@ -184,6 +425,13 @@ def _extract_duration(message: str, explicit_duration: str | None = None) -> str
     return None
 
 
+def _mentions(lower: str, token: str) -> bool:
+    """Match English tokens at a word start, so "ration" does not match "corporation"."""
+    if token.isascii():
+        return re.search(rf"\b{re.escape(token)}", lower) is not None
+    return token in lower
+
+
 def _pick_category_from_candidates(
     text: str,
     categories: list[dict[str, Any]],
@@ -192,6 +440,19 @@ def _pick_category_from_candidates(
     if not categories:
         return None, None, ConfidenceSource.MISSING, "No active master-data categories available."
 
+    for tokens, name_part in _DISTRICT_KEYWORDS:
+        if any(_mentions(lower, tok) for tok in tokens):
+            for cat in categories:
+                if name_part in str(cat.get("category_name", "")).lower():
+                    return (
+                        cat,
+                        0.88,
+                        ConfidenceSource.MOCK_DETERMINISTIC,
+                        "Matched citizen complaint keywords to configured category "
+                        f"'{str(cat.get('category_code', '')).lower()}'.",
+                    )
+
+    # Keyword groups for the built-in fallback catalogue, used when no master data is loaded.
     keyword_groups: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
         (
             (
@@ -221,7 +482,7 @@ def _pick_category_from_candidates(
                 "स्वच्छता",
                 "घाण",
             ),
-            ("sanitation", "facilities_maintenance", "facility"),
+            ("sanitation", "facilities_maintenance"),
         ),
         (
             (

@@ -1,0 +1,244 @@
+html:has(.landing) {
+  scroll-padding-top: 96px;
+}
+
+.landing {
+  color: #000000;
+  font-size: 18px;
+  line-height: 27px;
+}
+.landing footer :focus-visible {
+  outline-color: #ffffff;
+}
+
+.landing-h2 {
+  font-size: 26.08px;
+  line-height: 31.296px;
+  font-weight: 500;
+}
+.arrow {
+  transition: transform 200ms ease;
+}
+.btn-ghost:hover .arrow,
+.text-link:hover .arrow {
+  transform: translateX(4px);
+}
+
+.site-header {
+  border-bottom: 1px solid transparent;
+  transition:
+    background-color 0.15s ease-in-out,
+    border-color 0.15s ease-in-out;
+}
+.site-header[data-scrolled="true"] {
+  background-color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+
+/* Over the film the header is light on dark, until it gets its own white background. */
+.site-header[data-scrolled="false"] a:not(.btn-nav) {
+  color: #ffffff;
+}
+.site-header[data-scrolled="false"] a:not(.btn-nav):hover {
+  color: #bee9f8;
+}
+.site-header[data-scrolled="false"] .btn-nav {
+  background-color: #ffffff;
+  color: #1c3049;
+}
+.hero-scrim {
+  background:
+    linear-gradient(to top, rgb(28 48 73 / 0.88), rgb(28 48 73 / 0.35) 55%, transparent 80%),
+    linear-gradient(to right, rgb(28 48 73 / 0.7), transparent 65%),
+    linear-gradient(to bottom, rgb(28 48 73 / 0.75), transparent 140px);
+}
+.btn-on-film,
+.btn-film {
+  border: 1px solid #ffffff;
+  border-radius: 4px;
+  color: #ffffff;
+}
+.btn-film {
+  background-color: rgb(28 48 73 / 0.7);
+}
+.btn-film:hover {
+  background-color: #1c3049;
+}
+.landing .hero :focus-visible,
+.landing .sensitive :focus-visible,
+.landing .site-header[data-scrolled="false"] :focus-visible {
+  outline-color: #ffffff;
+}
+
+.ticker li::after {
+  content: "\00b7";
+  margin: 0 20px;
+}
+
+.faq summary {
+  list-style: none;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq .chevron {
+  transition: transform 0.15s ease-in-out;
+}
+.faq[open] .chevron {
+  transform: rotate(180deg);
+}
+
+/* All motion lives here. Without JS or with reduced motion, content is simply visible. */
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.landing) {
+    scroll-behavior: smooth;
+  }
+
+  /* Hero: runs on load, never waits for scroll. */
+  .hero-word {
+    display: inline-block;
+    animation: word-enter 0.45s ease-out both;
+    animation-delay: calc(var(--i) * 0.1s);
+  }
+  .hero-actions > * {
+    animation: word-enter 0.45s ease-out both;
+  }
+  .hero-actions > :nth-child(1) {
+    animation-delay: 0.35s;
+  }
+  .hero-actions > :nth-child(2) {
+    animation-delay: 0.45s;
+  }
+
+  .ticker-track {
+    animation: ticker 40s linear infinite;
+  }
+  .ticker:hover .ticker-track {
+    animation-play-state: paused;
+  }
+
+  .journey-photo {
+    transition: opacity 0.4s ease-out;
+  }
+
+  .status-swap,
+  .sample-word {
+    display: inline-block;
+    animation: word-enter 0.3s ease-out both;
+  }
+  .sample-word {
+    animation-delay: calc(var(--i) * 40ms);
+  }
+
+  .faq {
+    interpolate-size: allow-keywords;
+  }
+  .faq::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height 0.2s ease-in-out,
+      content-visibility 0.2s allow-discrete;
+  }
+  .faq[open]::details-content {
+    height: auto;
+  }
+
+  @media (scripting: enabled) {
+    .reveal-text,
+    .reveal-words > span {
+      opacity: 0;
+      transform: translateY(20px);
+      transition:
+        opacity 0.4s ease-out,
+        transform 0.4s ease-out;
+      transition-delay: calc(var(--i, 0) * 80ms);
+    }
+    .reveal-words > span {
+      display: inline-block;
+    }
+    .reveal-scale {
+      opacity: 0;
+      transform: scale(0.88);
+      transition:
+        opacity 0.4s ease-out,
+        transform 0.4s ease-out;
+      transition-delay: calc(var(--i, 0) * 80ms);
+    }
+    /* Reports slide toward the shared incident beside them. */
+    .reveal-join {
+      opacity: 0;
+      transform: translateX(-48px);
+      transition:
+        opacity 0.5s ease-out,
+        transform 0.5s ease-out;
+      transition-delay: calc(var(--i, 0) * 140ms);
+    }
+    /* If the observer never reports (blocked or failed JS), show everything after 3s. */
+    html:not([data-reveal]) :is(.reveal-text, .reveal-words > span, .reveal-scale, .reveal-join) {
+      animation: reveal-fallback 0.4s ease-out 3s forwards;
+    }
+    .is-visible.reveal-text,
+    .is-visible.reveal-words > span,
+    .is-visible.reveal-scale,
+    .is-visible.reveal-join {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @supports (animation-timeline: view()) {
+    .journey-list {
+      view-timeline-name: --journey;
+    }
+    .journey-progress {
+      transform-origin: top;
+      animation: rail-fill linear both;
+      animation-timeline: --journey;
+      animation-range: cover 30% cover 75%;
+    }
+    .photo-drift img {
+      animation: photo-drift linear both;
+      animation-timeline: view();
+    }
+  }
+}
+
+@keyframes reveal-fallback {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes word-enter {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes photo-drift {
+  from {
+    transform: scale(1.14);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes rail-fill {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes ticker {
+  to {
+    transform: translateX(-50%);
+  }
+}

@@ -10,15 +10,15 @@ _CLARIFICATION_TEMPLATES: dict[str, dict[Language, str]] = {
     "location": {
         Language.EN: (
             "Could you share the exact location where this issue occurred "
-            "(for example: hostel block, building, room, or nearest landmark)?"
+            "(for example: village or town, taluka, road, or nearest landmark)?"
         ),
         Language.HI: (
             "क्या आप इस समस्या का सटीक स्थान बता सकते हैं "
-            "(उदाहरण: छात्रावास ब्लॉक, भवन, कमरा या पास का प्रमुख स्थान)?"
+            "(उदाहरण: गाँव या शहर, तालुका, सड़क या पास का प्रमुख स्थान)?"
         ),
         Language.MR: (
             "कृपया ही समस्या नेमकी कोठे घडली ते ठिकाण सांगू शकाल का "
-            "(उदा.: वसतिगृह ब्लॉक, इमारत, खोली किंवा जवळची ओळख)?"
+            "(उदा.: गाव किंवा शहर, तालुका, रस्ता किंवा जवळची ओळख)?"
         ),
     },
     "reported_duration": {
@@ -28,7 +28,7 @@ _CLARIFICATION_TEMPLATES: dict[str, dict[Language, str]] = {
     },
     "description": {
         Language.EN: (
-            "Could you briefly describe what happened so institutional reviewers can "
+            "Could you briefly describe what happened so the reviewing officer can "
             "understand the issue clearly?"
         ),
         Language.HI: (

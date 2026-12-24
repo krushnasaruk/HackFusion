@@ -1,9 +1,9 @@
-# HackFusion — Backup and Restore Guide
+# TakrarSetu — Backup and Restore Guide
 
 ## 1. Disaster Recovery Scope & Requirements
 
-Every HackFusion PostgreSQL database contains:
-- Institutional master data (`grievance_categories`, `departments`, `category_department_mappings`, `policy_versions`)
+Every TakrarSetu PostgreSQL database contains:
+- District master data (`grievance_categories`, `departments`, `category_department_mappings`, `policy_versions`)
 - Operational complaints, conversation state, communications, notifications, challenges, and worker heartbeats
 - Immutable governance logs (`audit_logs`, `policy_decisions` protected by `trg_audit_logs_immutable` and `trg_policy_decisions_immutable`)
 - `pgvector` HNSW embeddings (`historical_case_embeddings`, `complaint_embeddings`) and predictive runs (`predictive_model_runs`, `complaint_sla_predictions`, `proactive_recommendations`).
@@ -40,7 +40,7 @@ pg_dump \
   - `departments`: `2` -> `2`
   - `historical_cases`: `159` -> `159`
   - `historical_case_embeddings`: `159` -> `159`
-- **Security & Runtime Post-Restore Checks:** Both `trg_audit_logs_immutable` and `trg_policy_decisions_immutable` triggers survived restore (`immutable_triggers_present: 2`), SQL `DELETE FROM audit_logs` was rejected by the database (`audit_delete_blocked_after_restore: true`), and a fresh HackFusion API container authenticated and retrieved restored complaint `HF-2026-...` (`200 OK`).
+- **Security & Runtime Post-Restore Checks:** Both `trg_audit_logs_immutable` and `trg_policy_decisions_immutable` triggers survived restore (`immutable_triggers_present: 2`), SQL `DELETE FROM audit_logs` was rejected by the database (`audit_delete_blocked_after_restore: true`), and a fresh TakrarSetu API container authenticated and retrieved restored complaint `HF-2026-...` (`200 OK`).
 
 ---
 

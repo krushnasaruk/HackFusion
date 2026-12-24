@@ -1,12 +1,12 @@
 flowchart LR
     subgraph Channels["Citizen Intake Channels"]
-        TG["Telegram Bot (@HackFusionOfficialBot)"]
+        TG["Telegram / WhatsApp"]
         WEB["Citizen Web Portal (/track/new)"]
     end
 
     subgraph Intake["Authoritative Intake & AI Triage"]
         UIS["UnifiedChannelIntakeService"]
-        AIT["AITriageService (LangGraph 7-Node Graph)"]
+        AIT["AITriageService (LangGraph)"]
         EMB["Embedding Service (384-dim)"]
         OBS["ObservabilityService (ai_execution_traces)"]
     end
@@ -15,10 +15,10 @@ flowchart LR
         POL["DeterministicPolicyEngine"]
         CS["ComplaintService"]
         CWS["ComplaintWorkflowService"]
-        DB[("Supabase PostgreSQL 17.12 + pgvector")]
+        DB[("PostgreSQL + pgvector")]
     end
 
-    subgraph Staff["Institutional Operations & Notifications"]
+    subgraph Staff["District Operations & Notifications"]
         OFF["Officer Workspace (/dashboard, /dashboard/complaints)"]
         SUP["Supervisor Command (/dashboard/supervisor)"]
         ADM["Admin Console (/dashboard/admin)"]

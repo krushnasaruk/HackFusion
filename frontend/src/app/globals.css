@@ -1,20 +1,239 @@
 @import "tailwindcss";
 
-:root {
-  --surface-canvas: #f1f5f9;
-  --surface-card: #ffffff;
-  --ink-primary: #0f172a;
-  --ink-muted: #475569;
-  --border-subtle: #e2e8f0;
-  --brand-primary: #1e40af;
+@theme {
+  --color-brand: #2b5597;
+  --color-brand-ink: #1c3049;
+  --color-brand-deep: #244873;
+  --color-brand-pale: #bee9f8;
+  --color-brand-tint: #f6fbfe;
+  --color-brand-100: #e8ecf2;
+  --color-brand-200: #cfd8e7;
+  --color-brand-300: #9db8dd;
+  --color-iron: #4d5155;
+  --color-line: #7f8ea6;
+  --color-danger: #a32a1e;
+  --color-ok: #1d6b45;
 }
 
 body {
-  background-color: var(--surface-canvas);
-  color: var(--ink-primary);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  background-color: #ffffff;
+  color: var(--color-brand-ink);
+  font-family: var(--font-instrument), var(--font-devanagari), system-ui, sans-serif;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 3px;
+}
+
+@layer components {
+  .page-width {
+    margin-inline: auto;
+    width: 100%;
+    max-width: 1600px;
+    padding-inline: 16px;
+  }
+  @media (min-width: 768px) {
+    .page-width {
+      padding-inline: 48px;
+    }
+  }
+
+  .text-link {
+    color: var(--color-brand);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    transition: color 0.15s ease-in-out;
+  }
+  .text-link:hover {
+    color: rgb(10, 88, 202);
+  }
+
+  .btn {
+    display: inline-flex;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 22px;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 24px;
+    text-align: center;
+  }
+  .btn-primary,
+  .btn-ghost,
+  .btn-nav {
+    cursor: pointer;
+    border-radius: 4px;
+    transition:
+      color 0.15s ease-in-out,
+      background-color 0.15s ease-in-out,
+      border-color 0.15s ease-in-out,
+      transform 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .btn-primary {
+    background-color: #2b5597;
+    color: #ffffff;
+  }
+  .btn-primary:hover {
+    background-color: rgb(11, 94, 215);
+  }
+  .btn-ghost {
+    border: 1px solid #2b5597;
+    color: #2b5597;
+  }
+  .btn-ghost:hover {
+    background: rgb(13, 110, 253);
+    border-color: rgb(13, 110, 253);
+    color: #ffffff;
+  }
+  .btn-nav {
+    background-color: #1c3049;
+    color: #ffffff;
+  }
+  .btn-nav:hover {
+    background-color: rgb(92, 99, 106);
+  }
+  .btn-primary:active,
+  .btn-ghost:active,
+  .btn-nav:active {
+    transform: scale(0.98);
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+    border-color: transparent;
+    background-color: var(--color-brand-100);
+    color: var(--color-iron);
+    transform: none;
+  }
+
+  .input {
+    width: 100%;
+    min-height: 48px;
+    border: 1px solid var(--color-line);
+    border-radius: 4px;
+    background-color: #ffffff;
+    padding: 10px 14px;
+    font-size: 17px;
+    line-height: 26px;
+    color: var(--color-brand-ink);
+  }
+  .input::placeholder {
+    color: #5c6673;
+    opacity: 1;
+  }
+  .input:disabled {
+    background-color: var(--color-brand-100);
+  }
+
+  /* Big choice buttons that are really radio inputs. */
+  .choice {
+    display: inline-flex;
+    min-width: 112px;
+    min-height: 52px;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--color-line);
+    border-radius: 4px;
+    padding-inline: 20px;
+    font-size: 18px;
+  }
+  .choice:has(:checked) {
+    background-color: var(--color-brand-100);
+    box-shadow: inset 0 0 0 1px var(--color-brand);
+    border-color: var(--color-brand);
+    font-weight: 600;
+  }
+  .choice:has(:focus-visible) {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 3px;
+  }
+
+  .data-table {
+    width: 100%;
+    text-align: left;
+    font-size: 16px;
+    line-height: 23px;
+  }
+  .data-table th {
+    border-bottom: 2px solid var(--color-brand-ink);
+    padding: 12px 24px 12px 0;
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .data-table td {
+    border-bottom: 1px solid var(--color-brand-100);
+    padding: 14px 24px 14px 0;
+    vertical-align: top;
+  }
+  .data-table :is(th, td):last-child {
+    padding-right: 0;
+  }
+
+  .disclosure summary {
+    display: flex;
+    min-height: 56px;
+    cursor: pointer;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    list-style: none;
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .disclosure summary::-webkit-details-marker {
+    display: none;
+  }
+  .disclosure .chevron {
+    flex-shrink: 0;
+    transition: transform 0.15s ease-in-out;
+  }
+  .disclosure[open] > summary .chevron {
+    transform: rotate(180deg);
+  }
+
+  .skeleton {
+    border-radius: 4px;
+    background-color: var(--color-brand-100);
+  }
+}
+
+/* A page connects within a moment of opening, so only a lasting break is worth showing.
+   Fixed, so the page does not move while it waits or appears. */
+.late-notice {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  animation: late-notice 0.15s linear 4s both;
+}
+@keyframes late-notice {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: skeleton 1.4s ease-in-out infinite alternate;
+  }
+}
+@keyframes skeleton {
+  to {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chevron,
+  .btn-primary,
+  .btn-ghost,
+  .btn-nav,
+  .text-link {
+    transition: none !important;
+  }
 }

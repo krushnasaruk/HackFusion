@@ -2,31 +2,35 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ListSkeleton, Notice } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Language, NotificationPreferences } from "@/lib/types";
 
+const LANGUAGES: Array<[Language, string]> = [
+  ["en", "English"],
+  ["hi", "हिन्दी"],
+  ["mr", "मराठी"],
+];
+
 export default function CitizenPreferencesPage() {
   const { session, logout } = useAuth();
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadPrefs = useCallback(async () => {
     if (!session?.accessToken) return;
-    setLoading(true);
     try {
       const res = await apiFetch<NotificationPreferences>("/notifications/preferences", {
         token: session.accessToken,
         onUnauthorized: logout,
       });
       setPrefs(res);
+      setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load preferences.");
-    } finally {
-      setLoading(false);
+      setError(err instanceof ApiError ? err.message : "We could not load your settings. Please try again.");
     }
   }, [session?.accessToken, logout]);
 
@@ -55,9 +59,9 @@ export default function CitizenPreferencesPage() {
         onUnauthorized: logout,
       });
       setPrefs(updated);
-      setSavedNotice("Notification preferences updated.");
+      setSavedNotice("Your settings are saved.");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save preferences.");
+      setError(err instanceof ApiError ? err.message : "Your settings were not saved. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -66,73 +70,66 @@ export default function CitizenPreferencesPage() {
   return (
     <AppShell
       allowedRoles={["student"]}
-      title="Notification Preferences"
-      subtitle="Choose your preferred notification channels and language for privacy-safe grievance updates."
+      title="Alert settings"
+      subtitle="Choose your language and where we tell you about changes."
     >
       {error && (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800">
+        <Notice tone="error" onRetry={prefs ? undefined : () => void loadPrefs()}>
           {error}
-        </div>
+        </Notice>
       )}
-      {savedNotice && (
-        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800">
-          {savedNotice}
-        </div>
-      )}
+      {savedNotice && <Notice tone="success">{savedNotice}</Notice>}
 
-      {loading && !prefs ? (
-        <div className="bg-white rounded-xl border border-slate-200 p-6 text-sm text-slate-500 max-w-xl">
-          Loading preferences...
-        </div>
-      ) : prefs ? (
-        <form
-          onSubmit={handleSave}
-          className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm max-w-xl space-y-4 text-sm"
-        >
-          <div>
-            <label className="block font-medium text-slate-700 mb-1" htmlFor="lang">
-              Notification Language
-            </label>
-            <select
-              id="lang"
-              value={prefs.preferred_language}
-              onChange={(e) =>
-                setPrefs({ ...prefs, preferred_language: e.target.value as Language })
-              }
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
-            >
-              <option value="en">English (en)</option>
-              <option value="hi">Hindi (hi)</option>
-              <option value="mr">Marathi (mr)</option>
-            </select>
-          </div>
+      {!prefs ? (
+        !error && <ListSkeleton rows={3} label="Loading your settings" />
+      ) : (
+        <form onSubmit={handleSave} className="max-w-[680px] space-y-10 text-[18px]">
+          <fieldset>
+            <legend className="mb-3 text-[22px] font-bold tracking-tight">Language of alerts</legend>
+            <div className="flex flex-wrap gap-3">
+              {LANGUAGES.map(([code, label]) => (
+                <label key={code} className="choice" lang={code}>
+                  <input
+                    type="radio"
+                    name="language"
+                    className="sr-only"
+                    checked={prefs.preferred_language === code}
+                    onChange={() => setPrefs({ ...prefs, preferred_language: code })}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
-          <div className="space-y-2.5">
-            {[
-              { key: "in_app_enabled" as const, label: "Web Portal In-App Notifications" },
-              { key: "telegram_enabled" as const, label: "Telegram Status Alerts" },
-              { key: "whatsapp_enabled" as const, label: "WhatsApp Approved Template Alerts" },
-            ].map((item) => (
-              <label key={item.key} className="flex items-center gap-2.5 cursor-pointer">
+          <fieldset>
+            <legend className="mb-1 text-[22px] font-bold tracking-tight">Where to tell you</legend>
+            {(
+              [
+                ["in_app_enabled", "On this website", "Under Alerts, when you are signed in"],
+                ["whatsapp_enabled", "On WhatsApp", "To the number you reported from, once WhatsApp is connected"],
+              ] as const
+            ).map(([key, label, hint]) => (
+              <label key={key} className="flex min-h-14 cursor-pointer items-start gap-4 py-3">
                 <input
                   type="checkbox"
-                  checked={prefs[item.key]}
-                  onChange={(e) => setPrefs({ ...prefs, [item.key]: e.target.checked })}
+                  className="mt-1 size-6 shrink-0 accent-brand"
+                  checked={prefs[key]}
+                  onChange={(e) => setPrefs({ ...prefs, [key]: e.target.checked })}
                 />
-                <span>{item.label}</span>
+                <span>
+                  <span className="font-semibold">{label}</span>
+                  <span className="block text-[16px] text-iron">{hint}</span>
+                </span>
               </label>
             ))}
-          </div>
+          </fieldset>
 
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-5 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-semibold cursor-pointer disabled:opacity-50"
-          >
-            {saving ? "Saving..." : "Save Preferences"}
+          <button type="submit" disabled={saving} className="btn btn-primary">
+            {saving ? "Saving" : "Save settings"}
           </button>
         </form>
-      ) : null}
+      )}
     </AppShell>
   );
 }

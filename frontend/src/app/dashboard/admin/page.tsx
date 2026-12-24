@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
+import { Field, KpiRow, KpiSkeleton, ListSkeleton, Notice, SectionTitle } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatDate, humanize, plural } from "@/lib/format";
 import { CategoryListResponse, DepartmentItem, DepartmentListResponse } from "@/lib/types";
 
 interface MasterDataImportSummary {
@@ -19,8 +20,7 @@ interface MasterDataImportSummary {
 
 interface PolicyVersionItem {
   version: string;
-  confidence_threshold: number;
-  default_human_review: boolean;
+  configuration: { confidence_threshold?: number; default_human_review?: boolean };
   is_active: boolean;
   effective_at: string;
 }
@@ -35,14 +35,12 @@ export default function AdminConsolePage() {
   const [categoriesCsv, setCategoriesCsv] = useState("");
   const [mappingsCsv, setMappingsCsv] = useState("");
   const [importSummary, setImportSummary] = useState<MasterDataImportSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadMasterData = useCallback(async () => {
     if (!session?.accessToken) return;
-    setLoading(true);
-    setError(null);
     try {
       const [deptRes, catRes, policyRes] = await Promise.all([
         apiFetch<DepartmentListResponse>("/departments?include_inactive=true&limit=200", {
@@ -61,10 +59,10 @@ export default function AdminConsolePage() {
       setDepartments(deptRes.items);
       setCategories(catRes.items);
       setPolicyVersions(policyRes.items);
+      setLoaded(true);
+      setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load master data.");
-    } finally {
-      setLoading(false);
+      setError(err instanceof ApiError ? err.message : "We could not load the lists. Please try again.");
     }
   }, [session?.accessToken, logout]);
 
@@ -96,237 +94,271 @@ export default function AdminConsolePage() {
         await loadMasterData();
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Master-data validation/import failed.");
+      setError(err instanceof ApiError ? err.message : "The files could not be checked. Nothing was changed. Please try again.");
     } finally {
       setBusy(false);
     }
   };
 
+  const activeDepartments = departments.filter((d) => d.is_active).length;
+  const activeCategories = categories.filter((c) => c.is_active);
+  const activePolicy = policyVersions.find((pv) => pv.is_active);
+  const threshold = activePolicy?.configuration.confidence_threshold;
+  const files = [
+    {
+      id: "departmentsCsv",
+      label: "Departments",
+      value: departmentsCsv,
+      set: setDepartmentsCsv,
+      columns: "department_code, department_name, jurisdiction, is_active",
+    },
+    {
+      id: "categoriesCsv",
+      label: "Types of problem",
+      value: categoriesCsv,
+      set: setCategoriesCsv,
+      columns:
+        "category_code, category_name, subcategory_code, subcategory_name, department_code, is_sensitive, requires_identity_hiding, requires_human_review, auto_resolution_allowed, default_sla_days, is_active",
+    },
+    {
+      id: "mappingsCsv",
+      label: "Which department gets which type",
+      value: mappingsCsv,
+      set: setMappingsCsv,
+      columns: "category_code, department_code, priority, is_primary, is_active",
+    },
+  ];
+
   return (
     <AppShell
       allowedRoles={["admin"]}
-      title="Admin Governance Console"
-      subtitle="Manage authoritative departments, category mappings, policy SLAs, and AI execution observatory."
+      title="Admin"
+      subtitle="The departments, types of problem and rules that every complaint follows."
     >
       {error && (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800">
+        <Notice tone="error" onRetry={loaded ? undefined : () => void loadMasterData()}>
           {error}
-        </div>
+        </Notice>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs text-slate-500">Authoritative Departments</div>
-          <div className="text-2xl font-bold text-slate-900 mt-1">{departments.length}</div>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs text-slate-500">Active Categories</div>
-          <div className="text-2xl font-bold text-slate-900 mt-1">{categories.length}</div>
-        </div>
-        <Link
-          href="/dashboard/observatory"
-          className="bg-slate-950 text-white rounded-xl border border-slate-800 p-4 shadow-sm hover:border-sky-500 transition flex flex-col justify-between"
-        >
-          <span className="text-xs text-sky-400 font-semibold uppercase">Observability</span>
-          <span className="text-sm font-bold mt-1">Open AI Neural Network Observatory &rarr;</span>
-        </Link>
-      </div>
-
-      {/* Departments & Categories Tables */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
-          <h3 className="font-semibold text-slate-900">Departments</h3>
-          {loading ? (
-            <p className="text-sm text-slate-500">Loading departments...</p>
-          ) : departments.length === 0 ? (
-            <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-              No authoritative departments imported yet. Complaints remain in the unassigned/human-review queue until approved mappings are imported.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="border-b border-slate-200 text-slate-500">
-                  <tr>
-                    <th className="py-2 pr-3">Code</th>
-                    <th className="py-2 pr-3">Name</th>
-                    <th className="py-2 pr-3">Jurisdiction</th>
-                    <th className="py-2">Active</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {departments.map((d) => (
-                    <tr key={d.department_code}>
-                      <td className="py-2 pr-3 font-mono font-semibold">{d.department_code}</td>
-                      <td className="py-2 pr-3">{d.department_name}</td>
-                      <td className="py-2 pr-3">{d.jurisdiction}</td>
-                      <td className="py-2">{d.is_active ? "Yes" : "No"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
-          <h3 className="font-semibold text-slate-900">Grievance Categories</h3>
-          {loading ? (
-            <p className="text-sm text-slate-500">Loading categories...</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="border-b border-slate-200 text-slate-500">
-                  <tr>
-                    <th className="py-2 pr-3">Code</th>
-                    <th className="py-2 pr-3">Name</th>
-                    <th className="py-2 pr-3">Sensitive</th>
-                    <th className="py-2">Source</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {categories.map((c) => (
-                    <tr key={`${c.category_code}-${c.subcategory_code ?? "root"}`}>
-                      <td className="py-2 pr-3 font-mono font-semibold">{c.category_code}</td>
-                      <td className="py-2 pr-3">{c.category_name}</td>
-                      <td className="py-2 pr-3">{c.is_sensitive ? "Yes" : "No"}</td>
-                      <td className="py-2">{c.is_temporary ? "Fallback" : "Authoritative"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Master Data CSV Validation & Import */}
-      <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-        <div>
-          <h3 className="font-semibold text-slate-900">Master Data CSV Validation & Import</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Validate or atomically import approved Departments, Grievance Categories, and Category-to-Department Mappings.
-          </p>
-        </div>
-
-        <div className="max-w-xs">
-          <label className="block text-xs font-medium text-slate-700 mb-1">Source Version</label>
-          <input
-            type="text"
-            value={sourceVersion}
-            onChange={(e) => setSourceVersion(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+      {!loaded ? (
+        !error && (
+          <>
+            <KpiSkeleton count={4} />
+            <ListSkeleton rows={6} label="Loading lists" />
+          </>
+        )
+      ) : (
+        <>
+          <KpiRow
+            label="Key figures"
+            items={[
+              { label: "Departments", value: activeDepartments, note: "Active and able to get complaints" },
+              { label: "Types of problem", value: activeCategories.length, note: "Active types a citizen can choose" },
+              {
+                label: "Confidential types",
+                value: activeCategories.filter((c) => c.is_sensitive).length,
+                note: "Always decided by a person, identity protected",
+              },
+              {
+                label: "AI confidence needed",
+                value: threshold === undefined ? "Not set" : `${Math.round(threshold * 100)}%`,
+                note: `Below this, a person must check.${activePolicy ? ` Rules version ${activePolicy.version}` : ""}`,
+              },
+            ]}
           />
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Departments CSV</label>
-            <textarea
-              rows={5}
-              value={departmentsCsv}
-              onChange={(e) => setDepartmentsCsv(e.target.value)}
-              placeholder="department_code,department_name,jurisdiction,is_active"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Categories CSV</label>
-            <textarea
-              rows={5}
-              value={categoriesCsv}
-              onChange={(e) => setCategoriesCsv(e.target.value)}
-              placeholder="category_code,category_name,subcategory_code,subcategory_name,department_code,is_sensitive,requires_identity_hiding,requires_human_review,auto_resolution_allowed,default_sla_days,is_active"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Mappings CSV</label>
-            <textarea
-              rows={5}
-              value={mappingsCsv}
-              onChange={(e) => setMappingsCsv(e.target.value)}
-              placeholder="category_code,department_code,priority,is_primary,is_active"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono"
-            />
-          </div>
-        </div>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-x-16 gap-y-12 xl:grid-cols-2">
+            <section>
+              <SectionTitle>Departments</SectionTitle>
+              {departments.length === 0 ? (
+                <p className="mt-3 text-[17px] leading-7 text-iron">
+                  No departments yet, so complaints wait for a person. Import the list below.
+                </p>
+              ) : (
+                <div className="mt-3 max-h-[560px] overflow-auto" tabIndex={0} role="region" aria-label="Departments">
+                  <table className="data-table min-w-[520px]">
+                    <thead>
+                      <tr>
+                        <th scope="col">Code</th>
+                        <th scope="col">Name</th>
+                        <th scope="col">Area</th>
+                        <th scope="col">Active</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {departments.map((d) => (
+                        <tr key={d.department_code}>
+                          <td className="tabular-nums">{d.department_code.toUpperCase()}</td>
+                          <td className="font-semibold">{d.department_name}</td>
+                          <td>{d.jurisdiction}</td>
+                          <td>{d.is_active ? "Yes" : "No"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
 
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void runCsvAction(true)}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            Dry-Run Validate
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void runCsvAction(false)}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            Atomic Import
-          </button>
-        </div>
+            <section>
+              <SectionTitle>Types of problem</SectionTitle>
+              {categories.length === 0 ? (
+                <p className="mt-3 text-[17px] leading-7 text-iron">No types yet. Import the list below.</p>
+              ) : (
+                <div className="mt-3 max-h-[560px] overflow-auto" tabIndex={0} role="region" aria-label="Types of problem">
+                  <table className="data-table min-w-[560px]">
+                    <thead>
+                      <tr>
+                        <th scope="col">Code</th>
+                        <th scope="col">Name</th>
+                        <th scope="col">Target</th>
+                        <th scope="col">Confidential</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {categories.map((c) => (
+                        <tr key={`${c.category_code}-${c.subcategory_code ?? "root"}`}>
+                          <td className="tabular-nums">{c.category_code.toUpperCase()}</td>
+                          <td className="font-semibold">
+                            {c.category_name}
+                            {c.is_temporary && (
+                              <span className="block font-normal text-iron">Temporary, not official</span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap">
+                            {c.default_sla_days ? plural(c.default_sla_days, "day") : "Not set"}
+                          </td>
+                          <td>{c.is_sensitive ? "Yes" : "No"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
 
-        {importSummary && (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">
-            <div>
-              Status:{" "}
-              <span className="font-semibold">{importSummary.valid ? "VALID" : "INVALID"}</span> (
-              {importSummary.dry_run ? "Dry-run" : "Imported"}) &bull; Departments:{" "}
-              {importSummary.departments_processed}, Categories:{" "}
-              {importSummary.categories_processed}, Mappings: {importSummary.mappings_processed}
-            </div>
-            {importSummary.errors.length > 0 && (
-              <ul className="list-disc pl-5 text-rose-700">
-                {importSummary.errors.map((errItem, idx) => (
-                  <li key={idx}>
-                    {errItem.dataset} row {errItem.row_number} ({errItem.field}): {errItem.message}
-                  </li>
+          <section>
+            <SectionTitle>Update the lists</SectionTitle>
+            <p className="mt-1.5 max-w-[75ch] text-[17px] leading-7 text-iron">
+              Paste the approved CSV files. Checking changes nothing. Importing saves everything, or
+              nothing if one row is wrong.
+            </p>
+            <form
+              className="mt-6 space-y-6"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runCsvAction(true);
+              }}
+            >
+              <Field id="sourceVersion" label="Version name" className="max-w-[320px]">
+                <input
+                  id="sourceVersion"
+                  type="text"
+                  value={sourceVersion}
+                  onChange={(e) => setSourceVersion(e.target.value)}
+                  className="input"
+                />
+              </Field>
+              <div className="grid gap-6 lg:grid-cols-3">
+                {files.map((file) => (
+                  <div key={file.id} className="flex flex-col">
+                    <label htmlFor={file.id} className="mb-1.5 block text-[17px] font-semibold">
+                      {file.label}
+                    </label>
+                    <textarea
+                      id={file.id}
+                      rows={6}
+                      spellCheck={false}
+                      aria-describedby={`${file.id}-columns`}
+                      value={file.value}
+                      onChange={(e) => file.set(e.target.value)}
+                      className="input text-[16px]"
+                    />
+                    <p id={`${file.id}-columns`} className="mt-2 text-[15px] leading-[21px] break-words text-iron">
+                      Columns: {file.columns}
+                    </p>
+                  </div>
                 ))}
-              </ul>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <button type="submit" disabled={busy} className="btn btn-primary">
+                  {busy ? "Working" : "Check the files"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void runCsvAction(false)}
+                  className="btn btn-ghost"
+                >
+                  Import
+                </button>
+              </div>
+            </form>
+
+            {importSummary && (
+              <div className="mt-6 space-y-3">
+                <Notice tone={importSummary.valid ? "success" : "error"}>
+                  {!importSummary.valid
+                    ? `${plural(importSummary.errors.length, "problem")} found. Nothing was saved.`
+                    : importSummary.dry_run
+                      ? "The files are fine. You can import them."
+                      : "The lists were imported."}{" "}
+                  {plural(importSummary.departments_processed, "department")},{" "}
+                  {plural(importSummary.categories_processed, "type")},{" "}
+                  {plural(importSummary.mappings_processed, "link")}.
+                </Notice>
+                {importSummary.errors.length > 0 && (
+                  <ul className="list-disc space-y-1 pl-5 text-[16px]">
+                    {importSummary.errors.map((item, idx) => (
+                      <li key={idx}>
+                        {humanize(item.dataset)}, row {item.row_number}, {item.field}: {item.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
-          </div>
-        )}
-      </section>
+          </section>
 
-      <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
-        <h2 className="text-sm font-bold text-slate-900">
-          Deterministic Policy Versions &amp; Governance Rules
-        </h2>
-        {policyVersions.length === 0 ? (
-          <p className="text-xs text-slate-500">No policy versions registered.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-4">Version</th>
-                  <th className="py-2 pr-4">Confidence Threshold</th>
-                  <th className="py-2 pr-4">Default Human Review</th>
-                  <th className="py-2 pr-4">Active</th>
-                  <th className="py-2">Effective At</th>
-                </tr>
-              </thead>
-              <tbody>
-                {policyVersions.map((pv) => (
-                  <tr key={pv.version} className="border-b border-slate-100">
-                    <td className="py-2 pr-4 font-mono font-semibold">{pv.version}</td>
-                    <td className="py-2 pr-4">{pv.confidence_threshold.toFixed(2)}</td>
-                    <td className="py-2 pr-4">{pv.default_human_review ? "Required" : "Optional"}</td>
-                    <td className="py-2 pr-4">{pv.is_active ? "Active" : "Archived"}</td>
-                    <td className="py-2 text-slate-500">
-                      {new Date(pv.effective_at).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          <section>
+            <SectionTitle>Rules versions</SectionTitle>
+            {policyVersions.length === 0 ? (
+              <p className="mt-3 text-[17px] text-iron">No rules have been saved yet.</p>
+            ) : (
+              <div className="mt-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Rules versions">
+                <table className="data-table min-w-[640px]">
+                  <thead>
+                    <tr>
+                      <th scope="col">Version</th>
+                      <th scope="col">AI confidence needed</th>
+                      <th scope="col">A person reviews</th>
+                      <th scope="col">In use</th>
+                      <th scope="col">From</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {policyVersions.map(({ version, configuration, is_active, effective_at }) => (
+                      <tr key={version}>
+                        <td className="font-semibold tabular-nums">{version}</td>
+                        <td>
+                          {configuration.confidence_threshold === undefined
+                            ? "Not set"
+                            : `${Math.round(configuration.confidence_threshold * 100)}%`}
+                        </td>
+                        <td>{configuration.default_human_review ? "Always" : "Only when needed"}</td>
+                        <td>{is_active ? "Yes" : "No"}</td>
+                        <td className="whitespace-nowrap">{formatDate(effective_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
     </AppShell>
   );
 }

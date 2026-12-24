@@ -1,9 +1,23 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Minus, Plus } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { MasterSelect } from "@/components/MasterSelect";
+import {
+  Disclosure,
+  Facts,
+  Field,
+  KpiRow,
+  KpiSkeleton,
+  ListSkeleton,
+  Notice,
+  SectionTitle,
+} from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatDateTime, humanize, plural } from "@/lib/format";
 import {
   ExecutionDetailResponse,
   ExecutionListResponse,
@@ -12,28 +26,35 @@ import {
   ObservatoryTopologyResponse,
 } from "@/lib/types";
 
-const RELATION_STYLES: Record<string, { stroke: string; dash?: string; label: string }> = {
-  workflow_transition: { stroke: "#38bdf8", label: "Workflow Transition" },
-  model_invocation: { stroke: "#a78bfa", dash: "5 4", label: "Model / Embedding Call" },
-  retrieval: { stroke: "#34d399", dash: "2 3", label: "Vector Retrieval" },
-  policy_evaluation: { stroke: "#fbbf24", label: "Policy Evaluation" },
-  service_call: { stroke: "#60a5fa", label: "Service Call" },
-  notification: { stroke: "#f472b6", dash: "6 3", label: "Notification" },
-  human_checkpoint: { stroke: "#fb7185", dash: "3 3", label: "Human Checkpoint" },
+const NODE_WIDTH = 220;
+const NODE_HEIGHT = 76;
+const COLUMN = 290;
+const ROW = 116;
+const MARGIN = 24;
+
+const LINE_STYLES = [
+  { dash: undefined, label: "Next step" },
+  { dash: "8 5", label: "Asks a model or searches past cases" },
+  { dash: "2 5", label: "Alert, or a person decides" },
+];
+const RELATION_LINE: Record<string, number> = {
+  model_invocation: 1,
+  retrieval: 1,
+  notification: 2,
+  human_checkpoint: 2,
 };
 
-function healthBadgeClass(health: string): string {
-  if (health === "healthy") return "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
-  if (health === "degraded") return "bg-rose-500/20 text-rose-300 border-rose-500/40";
-  return "bg-slate-700/60 text-slate-300 border-slate-600";
-}
+const HEALTH_LABEL: Record<string, string> = {
+  healthy: "Working",
+  degraded: "Has problems",
+  idle: "Not used yet",
+};
 
-function nodeRingColor(health: string, isActiveInTrace: boolean): string {
-  if (isActiveInTrace) return "#38bdf8";
-  if (health === "degraded") return "#f43f5e";
-  if (health === "healthy") return "#10b981";
-  return "#64748b";
-}
+const runLabel = (run: ExecutionSummaryItem) =>
+  `${formatDateTime(run.started_at)}, ${run.complaint_id ?? "suggestion before sending"}, ${plural(run.span_count, "step")}`;
+
+const showValue = (value: unknown) =>
+  typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
 
 export default function AIObservatoryPage() {
   const { session, logout, eventSeq } = useAuth();
@@ -43,17 +64,12 @@ export default function AIObservatoryPage() {
   const [executionDetail, setExecutionDetail] = useState<ExecutionDetailResponse | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [dragging, setDragging] = useState<{ x: number; y: number } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [typeFilter, setTypeFilter] = useState("");
+  const [zoom, setZoom] = useState(0.7);
   const [error, setError] = useState<string | null>(null);
 
   const loadObservatory = useCallback(async () => {
     if (!session?.accessToken) return;
-    setLoading(true);
-    setError(null);
     try {
       const [topoRes, execRes] = await Promise.all([
         apiFetch<ObservatoryTopologyResponse>("/observability/topology", {
@@ -66,20 +82,17 @@ export default function AIObservatoryPage() {
         }),
       ]);
       setTopology(topoRes);
+      setError(null);
       setExecutions(execRes.items);
-      if (execRes.items.length > 0 && !selectedExecutionId) {
-        setSelectedExecutionId(execRes.items[0].execution_id);
-      }
+      setSelectedExecutionId((current) => current || (execRes.items[0]?.execution_id ?? ""));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Unable to load AI Operations & Neural Network Observatory."
+          : "We could not load the AI steps. Please try again."
       );
-    } finally {
-      setLoading(false);
     }
-  }, [session?.accessToken, logout, selectedExecutionId]);
+  }, [session?.accessToken, logout]);
 
   useEffect(() => {
     void loadObservatory();
@@ -106,36 +119,34 @@ export default function AIObservatoryPage() {
     };
   }, [session?.accessToken, selectedExecutionId, logout]);
 
-  const nodePositions = useMemo(() => {
-    const pos = new Map<string, { x: number; y: number }>();
-    if (!topology) return pos;
-    const byLayer = new Map<number, ObservatoryNode[]>();
-    for (const node of topology.nodes) {
-      const arr = byLayer.get(node.layer) ?? [];
-      arr.push(node);
-      byLayer.set(node.layer, arr);
+  const layout = useMemo(() => {
+    const layers = new Map<number, ObservatoryNode[]>();
+    for (const node of topology?.nodes ?? []) {
+      layers.set(node.layer, [...(layers.get(node.layer) ?? []), node]);
     }
-    const layers = Array.from(byLayer.keys()).sort((a, b) => a - b);
-    const colSpacing = 210;
-    const rowSpacing = 125;
-    layers.forEach((layer, colIdx) => {
-      const group = byLayer.get(layer) ?? [];
-      const startY = Math.max(80, 320 - ((group.length - 1) * rowSpacing) / 2);
-      group.forEach((node, rowIdx) => {
-        pos.set(node.component_id, {
-          x: 110 + colIdx * colSpacing,
-          y: startY + rowIdx * rowSpacing,
-        });
-      });
-    });
-    return pos;
+    const columns = [...layers.entries()].sort(([a], [b]) => a - b).map(([, group]) => group);
+    const tallest = Math.max(1, ...columns.map((group) => group.length));
+    // Top left corner of each box.
+    const positions = new Map<string, { x: number; y: number }>();
+    columns.forEach((group, column) =>
+      group.forEach((node, row) =>
+        positions.set(node.component_id, {
+          x: MARGIN + column * COLUMN,
+          y: MARGIN + ((tallest - group.length) * ROW) / 2 + row * ROW,
+        }),
+      ),
+    );
+    return {
+      positions,
+      width: 2 * MARGIN + (columns.length - 1) * COLUMN + NODE_WIDTH,
+      height: 2 * MARGIN + (tallest - 1) * ROW + NODE_HEIGHT,
+    };
   }, [topology]);
 
-  const componentTypes = useMemo(() => {
-    if (!topology) return ["all"];
-    const unique = Array.from(new Set(topology.nodes.map((n) => n.component_type)));
-    return ["all", ...unique];
-  }, [topology]);
+  const componentTypes = useMemo(
+    () => [...new Set(topology?.nodes.map((n) => n.component_type))],
+    [topology],
+  );
 
   const matchingNodeIds = useMemo(() => {
     if (!topology) return new Set<string>();
@@ -143,7 +154,7 @@ export default function AIObservatoryPage() {
     return new Set(
       topology.nodes
         .filter((n) => {
-          const matchesType = typeFilter === "all" || n.component_type === typeFilter;
+          const matchesType = !typeFilter || n.component_type === typeFilter;
           const matchesQuery =
             !q ||
             n.label.toLowerCase().includes(q) ||
@@ -174,413 +185,359 @@ export default function AIObservatoryPage() {
     return executionDetail.spans.filter((s) => s.component_id === selectedNodeId);
   }, [executionDetail, selectedNodeId]);
 
+  const nodeName = (id: string) =>
+    topology?.nodes.find((n) => n.component_id === id)?.label ??
+    humanize(id.replace(/^langgraph:/, ""));
+  const names = (ids: string[], none: string) => ids.map(nodeName).join(", ") || none;
+
   return (
     <AppShell
       allowedRoles={["supervisor", "admin"]}
-      title="AI Operations & Neural Network Observatory"
-      subtitle="Live topology, LangGraph trace correlation, deterministic policy gates, and historical execution replay."
+      title="AI steps"
+      subtitle="Every step the system took on a complaint, so you can check why it suggested what it did."
     >
       {error && (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800">
+        <Notice tone="error" onRetry={topology ? undefined : () => void loadObservatory()}>
           {error}
-        </div>
+        </Notice>
       )}
 
-      {/* System Observability Metrics Bar */}
-      {topology && (
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-          <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">Total Runs</div>
-            <div className="text-2xl font-bold mt-1">{topology.total_executions}</div>
-          </div>
-          <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">Active</div>
-            <div className="text-2xl font-bold text-sky-400 mt-1">{topology.active_executions}</div>
-          </div>
-          <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">Completed</div>
-            <div className="text-2xl font-bold text-emerald-400 mt-1">
-              {topology.completed_executions}
-            </div>
-          </div>
-          <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">Failed</div>
-            <div className="text-2xl font-bold text-rose-400 mt-1">{topology.failed_executions}</div>
-          </div>
-          <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">Tokens</div>
-            <div className="text-sm font-semibold text-slate-200 mt-2">
-              {topology.token_telemetry_available
-                ? `${topology.total_prompt_tokens ?? 0} in / ${topology.total_completion_tokens ?? 0} out`
-                : "Unavailable (mock/no provider usage)"}
-            </div>
-          </div>
-          <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">Cost</div>
-            <div className="text-sm font-semibold text-slate-400 mt-2">
-              {topology.cost_telemetry_available ? "Reported" : "Not reported by provider"}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Controls & Execution Selector */}
-      <div className="bg-slate-900 text-slate-100 rounded-xl border border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search nodes..."
-            className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+      {!topology ? (
+        !error && (
+          <>
+            <KpiSkeleton count={4} />
+            <ListSkeleton rows={6} label="Loading AI steps" />
+          </>
+        )
+      ) : (
+        <>
+          <KpiRow
+            label="Key figures"
+            items={[
+              { label: "Runs", value: topology.total_executions, note: "Times the system worked on a complaint" },
+              {
+                label: "Failed runs",
+                value: topology.failed_executions,
+                note:
+                  topology.total_executions > 0
+                    ? `${Math.round((topology.failed_executions / topology.total_executions) * 100)}% of all runs`
+                    : "No runs yet",
+                alarm: topology.failed_executions > 0,
+              },
+              { label: "Running now", value: topology.active_executions, note: "Not finished yet" },
+              {
+                label: "Tokens used",
+                value: topology.token_telemetry_available
+                  ? (
+                      (topology.total_prompt_tokens ?? 0) + (topology.total_completion_tokens ?? 0)
+                    ).toLocaleString("en-IN")
+                  : "Not reported",
+                note: `${topology.total_prompt_tokens ?? 0} read, ${topology.total_completion_tokens ?? 0} written.${
+                  topology.cost_telemetry_available ? "" : " No cost is reported"
+                }`,
+              },
+            ]}
           />
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-slate-100"
-          >
-            {componentTypes.map((t) => (
-              <option key={t} value={t}>
-                Type: {t}
-              </option>
-            ))}
-          </select>
-          <select
-            value={selectedExecutionId}
-            onChange={(e) => setSelectedExecutionId(e.target.value)}
-            className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-slate-100 max-w-xs"
-          >
-            <option value="">-- Select execution trace --</option>
-            {executions.map((ex) => (
-              <option key={ex.execution_id} value={ex.execution_id}>
-                {ex.complaint_id ? `${ex.complaint_id} • ` : ""}
-                {ex.execution_id.slice(0, 14)} ({ex.status}, {ex.span_count} spans)
-              </option>
-            ))}
-          </select>
-        </div>
 
-        <div className="flex items-center gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(2, Number((z + 0.15).toFixed(2))))}
-            className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
-            className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
-          >
-            -
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setZoom(1);
-              setPan({ x: 0, y: 0 });
-            }}
-            className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700"
-          >
-            Reset
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadObservatory()}
-            className="px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-medium"
-          >
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      {/* Main Workspace: Interactive Graph + Side Inspection Panel */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <div className="xl:col-span-2 bg-slate-950 rounded-xl border border-slate-800 overflow-hidden relative min-h-[540px]">
-          {loading && !topology ? (
-            <div className="h-[540px] flex items-center justify-center text-sm text-slate-400">
-              Loading neural network topology...
+          <section>
+            <SectionTitle>Map of the steps</SectionTitle>
+            <div className="mt-5 grid items-end gap-5 md:grid-cols-2 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+              <Field id="run" label="Run to show">
+                <select
+                  id="run"
+                  value={selectedExecutionId}
+                  onChange={(e) => setSelectedExecutionId(e.target.value)}
+                  className="input"
+                >
+                  <option value="">None</option>
+                  {executions.map((run) => (
+                    <option key={run.execution_id} value={run.execution_id}>
+                      {runLabel(run)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="findStep" label="Find a step">
+                <input
+                  id="findStep"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="input"
+                />
+              </Field>
+              <Field id="stepType" label="Kind of step">
+                <MasterSelect
+                  id="stepType"
+                  empty="All"
+                  options={componentTypes.map((type) => [type, humanize(type)])}
+                  value={typeFilter}
+                  onChange={setTypeFilter}
+                />
+              </Field>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  aria-label="Zoom out"
+                  disabled={zoom <= 0.4}
+                  onClick={() => setZoom((z) => Math.max(0.4, Number((z - 0.15).toFixed(2))))}
+                  className="btn btn-ghost px-3"
+                >
+                  <Minus aria-hidden className="size-5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Zoom in"
+                  disabled={zoom >= 1.45}
+                  onClick={() => setZoom((z) => Math.min(1.45, Number((z + 0.15).toFixed(2))))}
+                  className="btn btn-ghost px-3"
+                >
+                  <Plus aria-hidden className="size-5" />
+                </button>
+              </div>
             </div>
-          ) : (
-            <svg
-              className="w-full h-[540px] cursor-grab active:cursor-grabbing select-none"
-              onMouseDown={(e) => setDragging({ x: e.clientX - pan.x, y: e.clientY - pan.y })}
-              onMouseMove={(e) => {
-                if (dragging) setPan({ x: e.clientX - dragging.x, y: e.clientY - dragging.y });
-              }}
-              onMouseUp={() => setDragging(null)}
-              onMouseLeave={() => setDragging(null)}
+
+            <div
+              className="mt-5 overflow-auto rounded-[4px] border border-brand-200 bg-brand-tint"
+              tabIndex={0}
+              role="region"
+              aria-label="Map of the steps. Scroll to see all of it."
             >
-              <defs>
-                <pattern id="obs-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-                  <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#0f172a" strokeWidth="1" />
-                </pattern>
-              </defs>
-              <rect width="100%" height="100%" fill="url(#obs-grid)" />
-
-              <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-                {/* Edges */}
-                {topology?.edges.map((edge) => {
-                  const src = nodePositions.get(edge.source);
-                  const dst = nodePositions.get(edge.target);
-                  if (!src || !dst) return null;
-                  const style = RELATION_STYLES[edge.relation_type] ?? {
-                    stroke: "#475569",
-                    label: edge.relation_type,
-                  };
-                  const isActive = activeEdgeSet.has(edge.edge_id);
-                  const visible =
-                    matchingNodeIds.has(edge.source) && matchingNodeIds.has(edge.target);
-                  const midX = (src.x + dst.x) / 2;
-                  const pathD = `M ${src.x} ${src.y} C ${midX} ${src.y}, ${midX} ${dst.y}, ${dst.x} ${dst.y}`;
-
+              <svg
+                width={layout.width * zoom}
+                height={layout.height * zoom}
+                viewBox={`0 0 ${layout.width} ${layout.height}`}
+                className="mx-auto block max-w-none"
+              >
+                {topology.edges.map((edge) => {
+                  const from = layout.positions.get(edge.source);
+                  const to = layout.positions.get(edge.target);
+                  if (!from || !to) return null;
+                  const active = activeEdgeSet.has(edge.edge_id);
+                  const shown = matchingNodeIds.has(edge.source) && matchingNodeIds.has(edge.target);
+                  const forward = to.x >= from.x;
+                  const x1 = from.x + (forward ? NODE_WIDTH : 0);
+                  const x2 = to.x + (forward && to.x > from.x ? 0 : NODE_WIDTH);
+                  const y1 = from.y + NODE_HEIGHT / 2;
+                  const y2 = to.y + NODE_HEIGHT / 2;
+                  // Boxes in the same column are joined by a curve that bends out to the right.
+                  const bend = to.x === from.x ? x1 + 34 : (x1 + x2) / 2;
                   return (
-                    <g key={edge.edge_id} opacity={visible ? (isActive ? 1 : 0.45) : 0.12}>
-                      <path
-                        d={pathD}
-                        fill="none"
-                        stroke={style.stroke}
-                        strokeWidth={isActive ? 2.8 : 1.4}
-                        strokeDasharray={isActive ? "8 6" : style.dash}
-                      >
-                        {isActive && (
-                          <animate
-                            attributeName="stroke-dashoffset"
-                            from="28"
-                            to="0"
-                            dur="1.4s"
-                            repeatCount="indefinite"
-                          />
-                        )}
-                      </path>
-                    </g>
+                    <path
+                      key={edge.edge_id}
+                      d={`M ${x1} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x2} ${y2}`}
+                      fill="none"
+                      className={active ? "stroke-brand" : "stroke-line"}
+                      strokeWidth={active ? 4 : 1.5}
+                      strokeDasharray={LINE_STYLES[RELATION_LINE[edge.relation_type] ?? 0].dash}
+                      opacity={shown ? 1 : 0.15}
+                    />
                   );
                 })}
-
-                {/* Nodes */}
-                {topology?.nodes.map((node) => {
-                  const pt = nodePositions.get(node.component_id);
-                  if (!pt) return null;
-                  const isVisible = matchingNodeIds.has(node.component_id);
-                  const isActive = activeComponentSet.has(node.component_id);
-                  const isSelected = selectedNodeId === node.component_id;
-                  const ring = nodeRingColor(node.health, isActive);
-
+                {topology.nodes.map((node) => {
+                  const at = layout.positions.get(node.component_id);
+                  if (!at) return null;
+                  const used = activeComponentSet.has(node.component_id);
+                  const chosen = selectedNodeId === node.component_id;
+                  const broken = node.health === "degraded";
+                  const choose = () => setSelectedNodeId(node.component_id);
                   return (
                     <g
                       key={node.component_id}
-                      transform={`translate(${pt.x}, ${pt.y})`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedNodeId(node.component_id);
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={chosen}
+                      aria-label={`${node.label}. ${HEALTH_LABEL[node.health] ?? humanize(node.health)}. ${
+                        used ? "Used in this run." : "Not used in this run."
+                      }`}
+                      transform={`translate(${at.x}, ${at.y})`}
+                      onClick={choose}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          choose();
+                        }
                       }}
                       className="cursor-pointer"
-                      opacity={isVisible ? 1 : 0.18}
+                      opacity={matchingNodeIds.has(node.component_id) ? 1 : 0.25}
                     >
                       <rect
-                        x={-78}
-                        y={-30}
-                        width={156}
-                        height={60}
-                        rx={12}
-                        fill={isSelected ? "#1e293b" : "#0f172a"}
-                        stroke={isSelected ? "#f8fafc" : ring}
-                        strokeWidth={isSelected || isActive ? 2.2 : 1.2}
+                        width={NODE_WIDTH}
+                        height={NODE_HEIGHT}
+                        rx={4}
+                        className={`${chosen ? "fill-brand-ink" : used ? "fill-brand-pale" : "fill-white"} ${
+                          broken ? "stroke-danger" : used || chosen ? "stroke-brand" : "stroke-line"
+                        }`}
+                        strokeWidth={used || chosen || broken ? 2.5 : 1}
                       />
-                      <circle cx={-62} cy={-12} r={4.5} fill={ring} />
                       <text
-                        x={-52}
-                        y={-9}
-                        fill="#e2e8f0"
-                        fontSize="11"
-                        fontWeight="600"
+                        x={14}
+                        y={31}
+                        fontSize={16}
+                        fontWeight={600}
+                        className={chosen ? "fill-white" : "fill-brand-ink"}
                       >
-                        {node.label.length > 20 ? `${node.label.slice(0, 19)}…` : node.label}
+                        {node.label.length > 25 ? `${node.label.slice(0, 24)}…` : node.label}
                       </text>
-                      <text x={-64} y={8} fill="#94a3b8" fontSize="9.5">
-                        {node.component_type} • runs: {node.execution_count}
-                      </text>
-                      <text x={-64} y={21} fill="#64748b" fontSize="9">
-                        {node.avg_latency_ms !== null ? `${node.avg_latency_ms} ms` : "no latency"}
+                      <text
+                        x={14}
+                        y={56}
+                        fontSize={15}
+                        className={chosen ? "fill-white" : broken ? "fill-danger" : "fill-iron"}
+                      >
+                        {HEALTH_LABEL[node.health] ?? humanize(node.health)}
+                        {node.execution_count > 0 && `, ${plural(node.execution_count, "run")}`}
                       </text>
                     </g>
                   );
                 })}
-              </g>
-            </svg>
-          )}
-
-          {/* Legend */}
-          <div className="px-4 py-2.5 bg-slate-900/90 border-t border-slate-800 flex flex-wrap gap-3 text-[11px] text-slate-300">
-            {Object.entries(RELATION_STYLES).map(([k, v]) => (
-              <span key={k} className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-0.5 inline-block" style={{ backgroundColor: v.stroke }} />
-                {v.label}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* Side Inspection Panel */}
-        <div className="bg-slate-950 text-slate-100 rounded-xl border border-slate-800 p-4 space-y-4 overflow-y-auto max-h-[600px]">
-          {selectedNode ? (
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[11px] uppercase tracking-wider text-sky-400">
-                    {selectedNode.component_type}
-                  </p>
-                  <h3 className="text-base font-bold text-white">{selectedNode.label}</h3>
-                  <p className="text-xs font-mono text-slate-400">{selectedNode.component_id}</p>
-                </div>
-                <span
-                  className={`text-[11px] px-2 py-0.5 rounded border ${healthBadgeClass(
-                    selectedNode.health
-                  )}`}
-                >
-                  {selectedNode.health}
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-300">{selectedNode.purpose}</p>
-
-              <div className="grid grid-cols-2 gap-2 text-xs bg-slate-900 rounded-lg p-3 border border-slate-800">
-                <div>
-                  <span className="text-slate-400">Provider:</span>{" "}
-                  <span className="text-slate-100">{selectedNode.provider ?? "internal"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400">Model:</span>{" "}
-                  <span className="text-slate-100">{selectedNode.model ?? "—"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400">Executions:</span>{" "}
-                  <span className="text-slate-100">{selectedNode.execution_count}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400">Avg Latency:</span>{" "}
-                  <span className="text-slate-100">
-                    {selectedNode.avg_latency_ms !== null
-                      ? `${selectedNode.avg_latency_ms} ms`
-                      : "Unavailable"}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400">Error Rate:</span>{" "}
-                  <span className="text-slate-100">
-                    {(selectedNode.error_rate * 100).toFixed(1)}%
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400">Last Status:</span>{" "}
-                  <span className="text-slate-100">{selectedNode.last_status ?? "Never run"}</span>
-                </div>
-              </div>
-
-              <div className="text-xs space-y-1">
-                <div className="font-semibold text-slate-300">Connections</div>
-                <div className="text-slate-400">
-                  Upstream:{" "}
-                  <span className="text-slate-200">
-                    {selectedNode.upstream_ids.join(", ") || "Entry node"}
-                  </span>
-                </div>
-                <div className="text-slate-400">
-                  Downstream:{" "}
-                  <span className="text-slate-200">
-                    {selectedNode.downstream_ids.join(", ") || "Terminal node"}
-                  </span>
-                </div>
-              </div>
-
-              {Object.keys(selectedNode.config_metadata).length > 0 && (
-                <div className="text-xs space-y-1">
-                  <div className="font-semibold text-slate-300">Safe Configuration</div>
-                  <pre className="bg-slate-900 border border-slate-800 rounded p-2 text-[11px] overflow-x-auto text-slate-300">
-                    {JSON.stringify(selectedNode.config_metadata, null, 2)}
-                  </pre>
-                </div>
-              )}
-
-              {selectedNodeSpans.length > 0 && (
-                <div className="text-xs space-y-1.5">
-                  <div className="font-semibold text-slate-300">
-                    Spans in Selected Execution ({selectedNodeSpans.length})
-                  </div>
-                  {selectedNodeSpans.map((sp) => (
-                    <div
-                      key={sp.event_id}
-                      className="bg-slate-900 border border-slate-800 rounded p-2 space-y-1"
-                    >
-                      <div className="flex justify-between text-[11px]">
-                        <span className="font-mono text-sky-300">{sp.event_type}</span>
-                        <span>{sp.status}</span>
-                      </div>
-                      <pre className="text-[10px] text-slate-400 overflow-x-auto">
-                        {JSON.stringify(sp.output_summary, null, 2)}
-                      </pre>
-                    </div>
-                  ))}
-                </div>
-              )}
+              </svg>
             </div>
-          ) : (
-            <div className="text-xs text-slate-400">
-              Click any node in the graph to inspect its provider, configuration, latency, upstream/downstream links, and execution spans.
-            </div>
-          )}
 
-          {/* Collaboration Inspector */}
-          {executionDetail && (
-            <div className="pt-3 border-t border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                  Collaboration Replay
-                </h4>
-                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-200">
-                  {executionDetail.status}
-                </span>
-              </div>
-              <div className="text-xs text-slate-300 space-y-1">
-                <div>
-                  Execution: <span className="font-mono">{executionDetail.execution_id}</span>
-                </div>
-                {executionDetail.complaint_id && (
-                  <div>
-                    Complaint: <span className="font-mono">{executionDetail.complaint_id}</span>
-                  </div>
-                )}
-                <div>
-                  Human Review Required:{" "}
-                  <span className="font-semibold">
+            <ul className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-[16px] text-iron">
+              <li className="flex items-center gap-2.5">
+                <span aria-hidden className="h-5 w-8 rounded-[4px] border-2 border-brand bg-brand-pale" />
+                Used in this run
+              </li>
+              {LINE_STYLES.map((line) => (
+                <li key={line.label} className="flex items-center gap-2.5">
+                  <svg aria-hidden width="36" height="4">
+                    <line x2="36" y1="2" y2="2" strokeWidth="2" strokeDasharray={line.dash} className="stroke-line" />
+                  </svg>
+                  {line.label}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <div className="grid gap-x-16 gap-y-12 lg:grid-cols-2">
+            <section>
+              <SectionTitle>What happened in this run</SectionTitle>
+              {!executionDetail ? (
+                <p className="mt-3 text-[17px] text-iron">Choose a run above to see its steps.</p>
+              ) : (
+                <>
+                  <p className="mt-2 text-[17px] leading-7">
+                    {humanize(executionDetail.status)}.{" "}
                     {executionDetail.human_review_required === null
-                      ? "Not evaluated"
+                      ? "The rules were not checked in this run."
                       : executionDetail.human_review_required
-                      ? "Yes (Policy Enforced)"
-                      : "No"}
-                  </span>
-                </div>
-              </div>
-              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                {executionDetail.spans.map((sp, i) => (
-                  <div
-                    key={sp.event_id}
-                    className="text-[11px] bg-slate-900 border border-slate-800 rounded px-2.5 py-1.5 flex items-center justify-between gap-2"
-                  >
-                    <span className="truncate">
-                      {i + 1}. {sp.component_id}
-                    </span>
-                    <span className="text-slate-400 shrink-0">
-                      {sp.latency_ms !== null ? `${sp.latency_ms}ms` : sp.status}
-                    </span>
+                        ? "The rules asked for a person to decide."
+                        : "The rules did not ask for a person."}{" "}
+                    {executionDetail.complaint_id && (
+                      <Link
+                        href={`/dashboard/complaints/${executionDetail.complaint_id}`}
+                        className="text-link font-medium"
+                      >
+                        Open the complaint
+                      </Link>
+                    )}
+                  </p>
+                  <ol className="mt-3 divide-y divide-brand-100 border-y border-brand-100">
+                    {executionDetail.spans.map((span) => (
+                      <li key={span.event_id}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedNodeId(span.component_id)}
+                          aria-pressed={selectedNodeId === span.component_id}
+                          className={`flex min-h-12 w-full cursor-pointer items-center justify-between gap-4 px-3 py-2.5 text-left text-[17px] ${
+                            selectedNodeId === span.component_id
+                              ? "bg-brand-100 font-semibold"
+                              : "hover:bg-brand-tint"
+                          }`}
+                        >
+                          {nodeName(span.component_id)}
+                          <span className="shrink-0 text-[16px] font-normal text-iron tabular-nums">
+                            {span.status === "failed"
+                              ? "Failed"
+                              : span.latency_ms !== null
+                                ? `${span.latency_ms} ms`
+                                : humanize(span.status)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
+            </section>
+
+            <section aria-live="polite">
+              {!selectedNode ? (
+                <>
+                  <SectionTitle>About a step</SectionTitle>
+                  <p className="mt-3 text-[17px] leading-7 text-iron">
+                    Choose a step in the map or the list to see what it does.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <SectionTitle>{selectedNode.label}</SectionTitle>
+                  <p className="mt-2 mb-6 max-w-[65ch] text-[17px] leading-7">{selectedNode.purpose}</p>
+                  <Facts
+                    items={[
+                      ["State", HEALTH_LABEL[selectedNode.health] ?? humanize(selectedNode.health)],
+                      ["Runs", selectedNode.execution_count],
+                      ["Failed", `${(selectedNode.error_rate * 100).toFixed(1)}%`],
+                      [
+                        "Usual time",
+                        selectedNode.avg_latency_ms !== null
+                          ? `${selectedNode.avg_latency_ms} ms`
+                          : "Not measured",
+                      ],
+                      ["Runs on", selectedNode.provider ?? "This system"],
+                      ...(selectedNode.model
+                        ? ([["Model", selectedNode.model]] as Array<[string, string]>)
+                        : []),
+                    ]}
+                  />
+                  <dl className="mt-6 space-y-3 text-[17px] leading-6">
+                    <div>
+                      <dt className="text-[15px] text-iron">Gets work from</dt>
+                      <dd>{names(selectedNode.upstream_ids, "Nothing, it is the first step")}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[15px] text-iron">Passes work to</dt>
+                      <dd>{names(selectedNode.downstream_ids, "Nothing, it is the last step")}</dd>
+                    </div>
+                  </dl>
+                  <div className="mt-6 divide-y divide-brand-100 border-y border-brand-100">
+                    {Object.keys(selectedNode.config_metadata).length > 0 && (
+                      <Disclosure title="Settings">
+                        <Values values={selectedNode.config_metadata} />
+                      </Disclosure>
+                    )}
+                    {selectedNodeSpans.map((span) => (
+                      <Disclosure
+                        key={span.event_id}
+                        title={`Result in this run: ${humanize(span.status).toLowerCase()}`}
+                      >
+                        {span.error_detail && <p className="mb-3 text-danger">{span.error_detail}</p>}
+                        <Values values={span.output_summary} />
+                      </Disclosure>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+                </>
+              )}
+            </section>
+          </div>
+        </>
+      )}
     </AppShell>
+  );
+}
+
+function Values({ values }: { values: Record<string, unknown> }) {
+  const entries = Object.entries(values);
+  if (entries.length === 0) return <p className="text-[16px] text-iron">Nothing was recorded.</p>;
+  return (
+    <dl className="space-y-2.5 text-[16px] leading-6">
+      {entries.map(([key, value]) => (
+        <div key={key}>
+          <dt className="text-[15px] text-iron">{humanize(key)}</dt>
+          <dd className="break-words">{showValue(value)}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

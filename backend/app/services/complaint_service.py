@@ -17,6 +17,7 @@ from app.interfaces.clock import Clock
 from app.interfaces.complaint import CategoryRepository, ComplaintRepository
 from app.interfaces.master_data import MasterDataRepository
 from app.models.audit import AuditEntry
+from app.models.category_labels import category_labels
 from app.models.complaint import (
     TEMPORARY_CATEGORY_CATALOGUE,
     CategoryOption,
@@ -26,7 +27,6 @@ from app.models.enums import (
     ActorType,
     Channel,
     ComplaintStatus,
-    Language,
     NotificationEventType,
     Role,
 )
@@ -118,11 +118,7 @@ class ComplaintService:
                 if rec.category_code not in by_code:
                     by_code[rec.category_code] = CategoryOption(
                         code=rec.category_code,
-                        labels={
-                            Language.EN: rec.category_name,
-                            Language.HI: rec.category_name,
-                            Language.MR: rec.category_name,
-                        },
+                        labels=category_labels(rec.category_name),
                     )
             if by_code:
                 return tuple(by_code.values())
@@ -138,11 +134,7 @@ class ComplaintService:
         return CategoryOption(
             code=code,
             subcategory_code=subcategory_code,
-            labels={
-                Language.EN: category_name,
-                Language.HI: category_name,
-                Language.MR: category_name,
-            },
+            labels=category_labels(category_name),
         )
 
     async def resolve_category(

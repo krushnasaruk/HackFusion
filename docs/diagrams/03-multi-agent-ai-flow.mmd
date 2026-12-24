@@ -1,10 +1,12 @@
 flowchart TD
-    START(["Incoming Citizen Message"]) --> N1["detect_language (EN / HI / MR)"]
-    N1 --> N2["extract_grievance (location, duration, urgency)"]
-    N2 --> N3["classify_category (5 authoritative categories)"]
+    START(["Citizen message"]) --> N1["detect_language (EN / HI / MR)"]
+    N1 --> N2["extract_grievance (place, duration, urgency)"]
+    N2 -->|Provider failed| MAN["Manual intake"]
+    N2 --> N3["classify_category (active master data only)"]
     N3 --> N4["validate_and_check_missing"]
-    N4 -->|Missing required details| N5["clarification (targeted follow-up)"]
-    N4 -->|Complete| N6["generate_summary"]
-    N6 --> N7["policy_handoff -> DeterministicPolicyEngine"]
-    N5 --> END(["Return AITriageResult + Telemetry Spans"])
+    N4 -->|Details missing| N5["clarification (one question)"]
+    N4 -->|Complete| N6["evaluate_policy (DeterministicPolicyEngine)"]
+    N6 --> N7["human_review_check"]
+    N6 -->|Policy unavailable| HR["Human review"]
+    N5 --> END(["AITriageResult + AI_SYSTEM audit + trace steps"])
     N7 --> END

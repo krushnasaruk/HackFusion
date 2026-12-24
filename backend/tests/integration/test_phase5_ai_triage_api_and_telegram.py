@@ -193,6 +193,15 @@ async def test_phase5_ai_triage_http_rbac_safety_and_audit_postgres(
                 assert ai_audit.action == "ai_triage_executed"
                 assert "stu-1001" not in str(ai_audit.metadata)
                 assert harassment_msg not in str(ai_audit.metadata)
+
+                trace_statuses = (
+                    await conn.execute(
+                        text("SELECT status FROM ai_execution_traces WHERE execution_id = :id"),
+                        {"id": data["execution_id"]},
+                    )
+                ).scalars()
+                assert len(statuses := list(trace_statuses)) >= 5
+                assert set(statuses) == {"completed"}
         finally:
             await engine.dispose()
 

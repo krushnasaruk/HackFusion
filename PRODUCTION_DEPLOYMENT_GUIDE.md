@@ -1,8 +1,8 @@
-# HackFusion — Production Deployment Guide
+# TakrarSetu — Production Deployment Guide
 
 ## 1. Architecture & Process Topology
 
-HackFusion consists of four cooperating runtime services:
+TakrarSetu consists of four cooperating runtime services:
 
 1. **PostgreSQL 16 + `pgvector`:** Stores all operational tables, immutable `audit_logs` / `policy_decisions` tables, `vector(384)` HNSW embeddings, durable `worker_heartbeats`, and `citizen_verification_challenges`.
 2. **Backend API (`backend/`, FastAPI + Uvicorn):** Runs `uvicorn app.main:app --host 0.0.0.0 --port 8000` (after `alembic upgrade head`). Exposes REST endpoints, webhooks, SSE (`/api/v1/events/stream`), and WebSockets (`/api/v1/ws/events`).
@@ -36,6 +36,7 @@ Use `.env.example` as the template and never commit populated `.env` files to Gi
 | `CORS_ALLOWED_ORIGINS` | JSON array of explicit `https://` frontend origins (no `*`, no `null`, no `http://`) |
 | `AUTH_SIGNING_SECRET` | Random secret >= 32 chars (must differ from all webhook secrets) |
 | `AUTH_DEMO_ACCOUNTS_ENABLED` | `false` (strictly enforced in `production`) |
+| `AUTH_DEV_LOGIN_ENABLED` | `false` (strictly enforced outside development) |
 | `POLICY_DEFAULT_HUMAN_REVIEW` | `true` (enforced in `production`) |
 | `RATE_LIMIT_ENABLED` | `true` (enforced in `production`) |
 | `TRUST_PROXY_HEADERS` | `true` only behind a reverse proxy with explicit `TRUSTED_PROXY_IPS` |
@@ -53,9 +54,8 @@ Use `.env.example` as the template and never commit populated `.env` files to Gi
    cd backend
    alembic upgrade head
    ```
-   Verify all `0001` through `0007_phase9_security` revisions succeed before starting worker/API replicas.
-3. **Seed Institutional Master Data (`ADMIN` JWT required):**
-   Validate first via `POST /api/v1/admin/master-data/validate` (`dry_run=true`), then apply atomically via `POST /api/v1/admin/master-data/import`.
+   Verify all `0001` through `0009_ai_observability_traces` revisions succeed before starting worker/API replicas.
+3. **Load the District Data:** Run `.venv/bin/python ../scripts/load_official_data.py --dry-run` from `backend/`, then again without `--dry-run`. To use the API instead (`ADMIN` JWT, importer format), validate first via `POST /api/v1/admin/master-data/validate` (`dry_run=true`), then apply atomically via `POST /api/v1/admin/master-data/import`.
 4. **Verify Health & Readiness:**
    - Liveness: `GET /health` -> `200 {"status": "ok"}`
    - Readiness: `GET /api/v1/health/ready` -> `200 {"status": "ok"}`

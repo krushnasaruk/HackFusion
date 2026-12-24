@@ -1,4 +1,4 @@
-"""Shared test fixtures and stub adapters for HackFusion Phase 1."""
+"""Shared test fixtures and stub adapters for TakrarSetu Phase 1."""
 
 from __future__ import annotations
 

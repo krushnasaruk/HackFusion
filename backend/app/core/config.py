@@ -26,7 +26,7 @@ class Settings(BaseSettings):
         populate_by_name=True,
     )
 
-    app_name: str = "HackFusion Grievance Redressal API"
+    app_name: str = "TakrarSetu Grievance Redressal API"
     app_version: str = "0.1.0"
     environment: Environment = Field(
         default=Environment.DEVELOPMENT,
@@ -146,6 +146,8 @@ class Settings(BaseSettings):
     auth_issuer: str = Field(default="hackfusion-api", min_length=1, max_length=64)
     auth_demo_accounts_enabled: bool = False
     auth_demo_password: SecretStr | None = None
+    # Sign-in without a password, for developers on their own machine.
+    auth_dev_login_enabled: bool = False
 
     whatsapp_enabled: bool = True
     whatsapp_provider: Literal["mock", "disabled", "cloud_api"] = "mock"
@@ -370,6 +372,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "SLA risk thresholds must satisfy 0 < moderate < high < critical <= 1.0."
             )
+        if self.auth_dev_login_enabled and self.environment not in {
+            Environment.DEVELOPMENT,
+            Environment.TEST,
+        }:
+            raise ValueError("AUTH_DEV_LOGIN_ENABLED is only allowed in development.")
         if self.environment == Environment.PRODUCTION:
             if self.debug:
                 raise ValueError("DEBUG cannot be enabled in production environment.")
@@ -435,6 +442,8 @@ class Settings(BaseSettings):
             warnings.append("AUTH_SIGNING_SECRET is shorter than 32 characters.")
         if self.auth_demo_accounts_enabled:
             warnings.append("AUTH_DEMO_ACCOUNTS_ENABLED is enabled (development/demo only).")
+        if self.auth_dev_login_enabled:
+            warnings.append("AUTH_DEV_LOGIN_ENABLED is enabled: anyone can sign in as any role.")
         if self.whatsapp_provider == "cloud_api" and not self.is_whatsapp_configured:
             warnings.append(
                 "WHATSAPP_PROVIDER=cloud_api requires WHATSAPP_ACCESS_TOKEN and "
@@ -554,6 +563,7 @@ class Settings(BaseSettings):
             "auth_signing_secret": None,
             "auth_demo_accounts_enabled": False,
             "auth_demo_password": None,
+            "auth_dev_login_enabled": False,
             "whatsapp_access_token": None,
             "whatsapp_verify_token": None,
             "whatsapp_app_secret": None,

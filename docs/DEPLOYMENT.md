@@ -1,8 +1,8 @@
-# HackFusion — Complete Deployment, Docker, & Operations Runbook
+# TakrarSetu — Complete Deployment, Docker, & Operations Runbook
 
 ## 1. Architecture Components
 
-HackFusion consists of four deployable services:
+TakrarSetu consists of four deployable services:
 1. **PostgreSQL 16 + `pgvector`:** Stores complaints, sessions, immutable `audit_logs` (`trg_audit_logs_immutable` & `trg_audit_logs_no_truncate`), immutable `policy_decisions`, `vector(384)` HNSW embeddings, SLA predictions, notifications, and worker heartbeats.
 2. **FastAPI Backend (`backend/`):** Python 3.11+ ASGI (`uvicorn[standard]`), `asyncpg` pool, XGBoost/scikit-learn runtime, Telegram/WhatsApp webhooks, SSE & WebSocket realtime streams.
 3. **Background Worker (`python -m app.worker`):** Retries due notifications with exponential backoff (`next_retry_at`) and `FOR UPDATE SKIP LOCKED`, refreshes proactive SLA recommendations, and persists `worker_heartbeats`.
@@ -54,7 +54,7 @@ npm run dev
    docker compose version
    ```
 
-### Running HackFusion with Docker Compose
+### Running TakrarSetu with Docker Compose
 1. Copy `.env.example` to `.env` and set strong values (`POSTGRES_PASSWORD`, `AUTH_SIGNING_SECRET` >= 32 chars).
 2. Build and start all 4 services:
    ```powershell
@@ -83,9 +83,10 @@ npm run dev
 | `DATABASE_URL` | `postgresql+asyncpg://...` | Yes | Async PostgreSQL connection DSN |
 | `AUTH_SIGNING_SECRET` | `>=32-char random` | Yes | HMAC-SHA256 JWT & citizen OTP challenge signing secret |
 | `AUTH_DEMO_ACCOUNTS_ENABLED` | `false` | Must be `false` | Disables seeded demo credentials in production |
+| `AUTH_DEV_LOGIN_ENABLED` | `false` | Must be `false` | Sign-in without a password, for development only. Refused in staging too |
 | `CORS_ALLOWED_ORIGINS` | `["https://app.domain"]` | Yes (`https://`) | Allowed browser & WebSocket `Origin` list |
 | `TRUST_PROXY_HEADERS` / `TRUSTED_PROXY_IPS` | `true` / `["127.0.0.1"]` | Behind reverse proxy | Right-to-left `X-Forwarded-For` client IP resolution |
-| `AI_PROVIDER` / `AI_API_KEY` / `AI_BASE_URL` | `mock` or `openai_compatible` | Optional (`mock` fallback) | Structured LLM triage endpoint configuration |
+| `AI_PROVIDER` / `AI_API_KEY` / `AI_BASE_URL` | `mock` or `openai_compatible` | Needed for real use; `mock` matches keywords only | LLM for triage. `docker-compose.yml` passes the key and URL only to `worker`; add them to `backend` too |
 | `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` | `mock` or `openai_compatible` | Optional (`mock` fallback) | Vector embedding endpoint (`384` dims schema) |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_WEBHOOK_SECRET` | Secret values | When live TG enabled | Bot API & `X-Telegram-Bot-Api-Secret-Token` check |
 | `WHATSAPP_PROVIDER` / `WHATSAPP_*` | `mock` / `cloud_api` | When live WA enabled | Meta Graph API credentials & `X-Hub-Signature-256` verification |
@@ -111,6 +112,32 @@ pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL" -f hackfusion
 pg_restore --clean --if-exists --no-owner --no-privileges -d "$DATABASE_URL" hackfusion_backup.dump
 ```
 Automated verification benchmark: `python scripts/benchmark_phase9.py`.
+
+---
+
+### Load the District Data
+
+```bash
+cd backend
+.venv/bin/python ../scripts/load_official_data.py --dry-run   # checks every row, writes nothing
+.venv/bin/python ../scripts/load_official_data.py             # 20 departments, 30 categories, 800 past cases
+```
+
+Running it again updates the same rows. Use `--data-dir` and `--source-version` for a new set of files with the same columns.
+
+### Chat Channels
+
+WhatsApp will replace Telegram. Both use the same intake service. Neither is registered with a live provider yet.
+
+**Telegram without a public address (local demo):** set `TELEGRAM_BOT_TOKEN`, then run `python -m app.channels.telegram.polling` from `backend/`. Do not use polling and a webhook at the same time.
+
+**Telegram with a public HTTPS address:** set `TELEGRAM_BOT_TOKEN` and a random `TELEGRAM_WEBHOOK_SECRET`, then call `setWebhook` on the Bot API with:
+
+- `url`: `https://<host>/api/v1/channels/telegram/webhook`
+- `secret_token`: the value of `TELEGRAM_WEBHOOK_SECRET`
+- `allowed_updates`: `["message","callback_query"]`
+
+**WhatsApp:** set `WHATSAPP_ENABLED=true`, `WHATSAPP_PROVIDER=cloud_api` and the Meta credentials, then register `https://<host>/api/v1/channels/whatsapp/webhook` in the Meta app. Signature checks must stay on.
 
 ---
 
@@ -161,7 +188,7 @@ server {
 
 ## 7. Production Configuration Guardrails & Troubleshooting
 
-`ENVIRONMENT=production` fails closed on startup if `DEBUG=true`, `CORS_ALLOWED_ORIGINS` includes `*` or non-HTTPS origins, `PERSISTENCE_BACKEND=memory`, `POLICY_DEFAULT_HUMAN_REVIEW=false`, `AUTH_DEMO_ACCOUNTS_ENABLED=true`, `WHATSAPP_WEBHOOK_SIGNATURE_REQUIRED=false`, `RATE_LIMIT_ENABLED=false`, or `AUTH_SIGNING_SECRET` < 32 chars.
+`ENVIRONMENT=production` fails closed on startup if `DEBUG=true`, `CORS_ALLOWED_ORIGINS` includes `*` or non-HTTPS origins, `PERSISTENCE_BACKEND=memory`, `POLICY_DEFAULT_HUMAN_REVIEW=false`, `AUTH_DEMO_ACCOUNTS_ENABLED=true`, `AUTH_DEV_LOGIN_ENABLED=true`, `WHATSAPP_WEBHOOK_SIGNATURE_REQUIRED=false`, `RATE_LIMIT_ENABLED=false`, or `AUTH_SIGNING_SECRET` < 32 chars.
 
 - **`/api/v1/health/ready` returns 503:** Verify PostgreSQL is reachable and `alembic upgrade head` completed.
 - **Worker shows `stale` in `/api/v1/ops/status`:** Check `docker compose logs worker` and verify `DATABASE_URL` matches `backend`.

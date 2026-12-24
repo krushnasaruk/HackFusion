@@ -1,8 +1,8 @@
 flowchart TD
-    IN["AI Proposal + Category + Confidence + Master Data"] --> DPE["DeterministicPolicyEngine.evaluate_complaint"]
+    IN["AI Proposal + Category + Confidence + Master Data"] --> DPE["DeterministicPolicyEngine.evaluate"]
     DPE --> C1{"Category known & active?"}
     C1 -->|No| HR1["requires_human_review = true"]
-    C1 -->|Yes| C2{"Sensitive category or keyword?"}
+    C1 -->|Yes| C2{"Sensitive category?"}
     C2 -->|Yes| HR2["sensitive = true, identity_hiding = true, requires_human_review = true"]
     C2 -->|No| C3{"Confidence >= threshold?"}
     C3 -->|No| HR3["requires_human_review = true"]

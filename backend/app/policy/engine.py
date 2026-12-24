@@ -23,7 +23,7 @@ from app.policy.models import (
 
 
 class DeterministicPolicyEngine:
-    """Authoritative rule-based evaluator enforcing HackFusion's safety invariants."""
+    """Authoritative rule-based evaluator enforcing TakrarSetu's safety invariants."""
 
     def evaluate(
         self,

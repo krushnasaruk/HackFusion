@@ -37,7 +37,7 @@ URGENCY_LABELS: dict[Language, dict[UrgencyLevel, str]] = {
 
 STATUS_LABELS: dict[Language, dict[ComplaintStatus, str]] = {
     Language.EN: {
-        ComplaintStatus.AWAITING_REVIEW: "Awaiting institutional review",
+        ComplaintStatus.AWAITING_REVIEW: "Awaiting department review",
         ComplaintStatus.UNDER_REVIEW: "Under review",
         ComplaintStatus.CLARIFICATION_REQUESTED: "Clarification requested",
         ComplaintStatus.RESOLUTION_PROPOSED: "Resolution proposed",
@@ -69,16 +69,17 @@ STATUS_LABELS: dict[Language, dict[ComplaintStatus, str]] = {
 def welcome_language_prompt() -> str:
     """Initial /start greeting explaining portal purpose and asking for language."""
     return (
-        "Welcome to the HackFusion Student Grievance Redressal Portal.\n"
-        "You can submit a grievance here and receive a tracking ID for institutional review.\n\n"
-        "हैकफ्यूजन छात्र शिकायत निवारण पोर्टल में आपका स्वागत है।\n"
-        "हॅकफ्युजन विद्यार्थी तक्रार निवारण पोर्टलवर आपले स्वागत आहे.\n\n"
+        "Welcome to TakrarSetu, the Nanded district grievance portal.\n"
+        "You can submit a grievance here and receive a tracking ID for review "
+        "by the responsible department.\n\n"
+        "TakrarSetu, नांदेड़ जिला शिकायत निवारण पोर्टल में आपका स्वागत है।\n"
+        "TakrarSetu, नांदेड जिल्हा तक्रार निवारण पोर्टलवर आपले स्वागत आहे.\n\n"
         "Please select your preferred language / कृपया अपनी भाषा चुनें / कृपया तुमची भाषा निवडा:"
     )
 
 
 def description_prompt(language: Language) -> str:
-    """Prompt student to describe their grievance in text."""
+    """Prompt citizen to describe their grievance in text."""
     prompts = {
         Language.EN: (
             "Language set to English.\n\n"
@@ -95,7 +96,7 @@ def description_prompt(language: Language) -> str:
 
 
 def unsupported_message_type_prompt(language: Language) -> str:
-    """Inform student that only text input is supported in this step."""
+    """Inform citizen that only text input is supported in this step."""
     prompts = {
         Language.EN: (
             "Only text messages are supported right now. Please send your response as text."
@@ -128,22 +129,22 @@ def validation_feedback(
     prompts = {
         Language.EN: (
             f"Please enter a valid location between {min_length} and {max_length} characters "
-            "(for example: Building A, Block B, Library, Laboratory)."
+            "(for example: near the bus stand, Shivaji Nagar, Nanded)."
         ),
         Language.HI: (
             f"कृपया {min_length} से {max_length} अक्षरों के बीच मान्य स्थान लिखें "
-            "(उदाहरण: बिल्डिंग A, ब्लॉक B, पुस्तकालय, प्रयोगशाला)।"
+            "(उदाहरण: बस स्टैंड के पास, शिवाजी नगर, नांदेड़)।"
         ),
         Language.MR: (
             f"कृपया {min_length} ते {max_length} अक्षरांदरम्यान वैध ठिकाण लिहा "
-            "(उदा.: बिल्डिंग A, ब्लॉक B, ग्रंथालय, प्रयोगशाळा)."
+            "(उदा.: बस स्थानकाजवळ, शिवाजी नगर, नांदेड)."
         ),
     }
     return prompts[language]
 
 
 def category_prompt(language: Language) -> str:
-    """Prompt student to select a grievance category."""
+    """Prompt citizen to select a grievance category."""
     prompts = {
         Language.EN: "Please select the grievance category from the options below:",
         Language.HI: "कृपया नीचे दिए गए विकल्पों में से अपनी शिकायत की श्रेणी चुनें:",
@@ -153,29 +154,24 @@ def category_prompt(language: Language) -> str:
 
 
 def location_prompt(language: Language) -> str:
-    """Prompt student for location with concrete examples."""
+    """Prompt citizen for location with concrete examples."""
     prompts = {
         Language.EN: (
-            "Where did this issue occur?\nExamples: Building A, Block B, Library, Laboratory."
+            "Where did this issue occur?\n"
+            "Example: near the bus stand, Shivaji Nagar, Nanded taluka."
         ),
-        Language.HI: (
-            "यह समस्या कहाँ हुई है?\n"
-            "उदाहरण: Building A, Block B, Library, Laboratory (पुस्तकालय / प्रयोगशाला)।"
-        ),
-        Language.MR: (
-            "ही समस्या कोठे घडली आहे?\n"
-            "उदाहरणे: Building A, Block B, Library, Laboratory (ग्रंथालय / प्रयोगशाळा)."
-        ),
+        Language.HI: ("यह समस्या कहाँ हुई है?\nउदाहरण: बस स्टैंड के पास, शिवाजी नगर, नांदेड़ तालुका।"),
+        Language.MR: ("ही समस्या कोठे घडली आहे?\nउदाहरण: बस स्थानकाजवळ, शिवाजी नगर, नांदेड तालुका."),
     }
     return prompts[language]
 
 
 def urgency_prompt(language: Language) -> str:
-    """Prompt student to select perceived urgency (non-binding preference)."""
+    """Prompt citizen to select perceived urgency (non-binding preference)."""
     prompts = {
         Language.EN: (
             "Please select the urgency level for this grievance.\n"
-            "(This records your priority indication for institutional reviewers.)"
+            "(This records your priority indication for the reviewing officer.)"
         ),
         Language.HI: (
             "कृपया इस शिकायत के लिए तात्कालिकता (Urgency) स्तर चुनें।\n"
@@ -228,7 +224,7 @@ def review_card_message(
         extra_hi.append(f"<b>अनुपलब्ध जानकारी:</b> {safe_missing}")
         extra_mr.append(f"<b>गहाळ माहिती:</b> {safe_missing}")
     if requires_human_review:
-        extra_en.append("<b>Review Notice:</b> Flagged for mandatory institutional human review.")
+        extra_en.append("<b>Review Notice:</b> Flagged for mandatory human review.")
         extra_hi.append("<b>समीक्षा सूचना:</b> अनिवार्य संस्थागत मानवी समीक्षा के लिए चिह्नित।")
         extra_mr.append("<b>पुनरावलोकन सूचना:</b> अनिवार्य संस्थात्मक मानवी पुनरावलोकनासाठी चिन्हांकित.")
     if identity_hiding_required:
@@ -292,9 +288,9 @@ def completion_message(language: Language, complaint_id: str) -> str:
         Language.EN: (
             "<b>Grievance submitted successfully.</b>\n\n"
             f"<b>Complaint ID:</b> <code>{safe_id}</code>\n"
-            "<b>Status:</b> Awaiting institutional review\n\n"
+            "<b>Status:</b> Awaiting department review\n\n"
             "Please save this Complaint ID. Your grievance has been recorded and is now "
-            "awaiting institutional review. Use /status anytime to check your submissions."
+            "awaiting department review. Use /status anytime to check your submissions."
         ),
         Language.HI: (
             "<b>आपकी शिकायत सफलतापूर्वक दर्ज हो गई है।</b>\n\n"
@@ -423,7 +419,7 @@ def triage_welcome_prompt(language: Language) -> str:
         Language.EN: (
             "<b>AI-Assisted Grievance Intake</b>\n\n"
             "Please describe your grievance in one text message (English, Hindi, or Marathi).\n"
-            "I will extract key details, suggest a category, check institutional policy, "
+            "I will extract key details, suggest a category, check district policy, "
             "and let you review everything before submission."
         ),
         Language.HI: (

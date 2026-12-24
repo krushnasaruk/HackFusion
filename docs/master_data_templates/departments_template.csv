@@ -1,2 +1,3 @@
 department_code,department_name,jurisdiction,taluka,description,is_active
-<REPLACE_WITH_DEPT_CODE>,<REPLACE_WITH_OFFICIAL_DEPT_NAME>,<REPLACE_WITH_JURISDICTION>,,,true
+d002,Water Supply Department,Nanded District,,"Water supply, pipeline leakage, water quality",true
+d017,District Women Support Cell,Nanded District,,Women safety support,true

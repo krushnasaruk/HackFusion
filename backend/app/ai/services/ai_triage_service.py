@@ -31,9 +31,12 @@ from app.interfaces.master_data import MasterDataRepository
 from app.interfaces.observability import ObservabilityTracer
 from app.models.audit import AuditEntry
 from app.models.enums import ActorType, Language
-from app.models.observability import TelemetryEventRecord
+from app.models.observability import SpanStatus, TelemetryEventRecord
 from app.services.observability_service import ObservabilityService
 from app.services.policy_service import PolicyService
+
+# Workflow step outcomes that mean the step did not produce a usable result.
+_FAILED_STEP_STATUSES = frozenset({"fallback", "unclassified", "failed_closed"})
 
 _ai_service_logger = logging.getLogger(f"{APP_LOGGER_NAME}.ai.service")
 
@@ -426,7 +429,9 @@ class AITriageService:
                             component_id=comp_id,
                             component_type=comp_type,
                             event_type="workflow_node",
-                            status="completed" if step.status == "completed" else step.status,
+                            status=(
+                                "failed" if step.status in _FAILED_STEP_STATUSES else "completed"
+                            ),
                             provider_name=result.provider if is_llm_node else "langgraph",
                             model_name=result.model if is_llm_node else None,
                             latency_ms=step.duration_ms,
@@ -438,7 +443,7 @@ class AITriageService:
                         )
                     )
                 tok = result.token_usage
-                provider_status = (
+                provider_status: SpanStatus = (
                     "failed" if result.status == AIExecutionStatus.FAILED_CLOSED else "completed"
                 )
                 spans.append(

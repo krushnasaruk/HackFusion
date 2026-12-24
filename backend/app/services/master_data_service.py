@@ -90,6 +90,7 @@ class MasterDataService:
             CategoryItemResponse(
                 category_code=cat.code,
                 category_name=cat.label_for(Language.EN),
+                labels=cat.labels,
                 subcategory_code=None,
                 subcategory_name=None,
                 description=(
@@ -140,6 +141,7 @@ class MasterDataService:
                     CategoryItemResponse(
                         category_code=legacy.code,
                         category_name=legacy.label_for(Language.EN),
+                        labels=legacy.labels,
                         subcategory_code=None,
                         subcategory_name=None,
                         description=(

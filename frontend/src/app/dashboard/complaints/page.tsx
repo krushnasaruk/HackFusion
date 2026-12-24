@@ -1,56 +1,107 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Filter, RefreshCw, Search } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { LockKeyhole, TriangleAlert } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RiskBadge, StatusBadge } from "@/components/StatusBadge";
+import { MasterSelect } from "@/components/MasterSelect";
+import { Field, ListSkeleton, Notice } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { STAFF_STATUS, formatDate, plural, shortCategory } from "@/lib/format";
+import { useMasterLists } from "@/lib/masterLists";
 import { Channel, ComplaintStatus, StaffComplaintListItem } from "@/lib/types";
 
+const STATUS_CHOICES: ComplaintStatus[] = [
+  "awaiting_review",
+  "under_review",
+  "clarification_requested",
+  "resolution_proposed",
+  "resolved",
+  "reopened",
+  "closed",
+];
+
 export default function ComplaintManagementPage() {
+  return (
+    <Suspense>
+      <ComplaintQueue />
+    </Suspense>
+  );
+}
+
+function ComplaintQueue() {
+  const params = useSearchParams();
+  // A new address (for example the menu link) starts the filters again.
+  return <ComplaintList key={params.toString()} params={params} />;
+}
+
+function ComplaintList({ params }: { params: URLSearchParams }) {
   const { session, logout, eventSeq } = useAuth();
-  const [items, setItems] = useState<StaffComplaintListItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { departments, categories, departmentName, categoryName } = useMasterLists();
+  const [items, setItems] = useState<StaffComplaintListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const latestRequest = useRef(0);
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<ComplaintStatus | "">("");
+  const [statusFilter, setStatusFilter] = useState(params.get("status") ?? "");
   const [channelFilter, setChannelFilter] = useState<Channel | "">("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [urgencyFilter, setUrgencyFilter] = useState("");
-  const [slaFilter, setSlaFilter] = useState("");
-  const [humanReviewOnly, setHumanReviewOnly] = useState(false);
+  const [slaFilter, setSlaFilter] = useState(params.get("target") ?? "");
+  const [humanReviewOnly, setHumanReviewOnly] = useState(params.get("review") === "1");
+
+  const filtered = Boolean(
+    search.trim() ||
+      statusFilter ||
+      channelFilter ||
+      categoryFilter ||
+      departmentFilter ||
+      urgencyFilter ||
+      slaFilter ||
+      humanReviewOnly,
+  );
+  const clearFilters = () => {
+    setSearch("");
+    setStatusFilter("");
+    setChannelFilter("");
+    setCategoryFilter("");
+    setDepartmentFilter("");
+    setUrgencyFilter("");
+    setSlaFilter("");
+    setHumanReviewOnly(false);
+  };
 
   const fetchComplaints = useCallback(async () => {
     if (!session?.accessToken) return;
-    setLoading(true);
-    setError(null);
-    const params = new URLSearchParams({ limit: "100" });
-    if (search.trim()) params.set("search", search.trim());
-    if (statusFilter) params.set("status", statusFilter);
-    if (channelFilter) params.set("originating_channel", channelFilter);
-    if (categoryFilter.trim()) params.set("category_code", categoryFilter.trim());
-    if (departmentFilter.trim()) params.set("department_code", departmentFilter.trim());
-    if (urgencyFilter) params.set("urgency", urgencyFilter);
-    if (slaFilter) params.set("sla_state", slaFilter);
-    if (humanReviewOnly) params.set("requires_human_review", "true");
+    const request = ++latestRequest.current;
+    const query = new URLSearchParams({ limit: "100" });
+    if (search.trim()) query.set("search", search.trim());
+    if (statusFilter) query.set("status", statusFilter);
+    if (channelFilter) query.set("originating_channel", channelFilter);
+    if (categoryFilter) query.set("category_code", categoryFilter);
+    if (departmentFilter) query.set("department_code", departmentFilter);
+    if (urgencyFilter) query.set("urgency", urgencyFilter);
+    if (slaFilter) query.set("sla_state", slaFilter);
+    if (humanReviewOnly) query.set("requires_human_review", "true");
 
     try {
       const res = await apiFetch<{ items: StaffComplaintListItem[] }>(
-        `/staff/complaints?${params.toString()}`,
+        `/staff/complaints?${query.toString()}`,
         {
           token: session.accessToken,
           onUnauthorized: logout,
         },
       );
+      if (request !== latestRequest.current) return;
       setItems(res.items);
+      setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to fetch grievance queue.");
-    } finally {
-      setLoading(false);
+      if (request !== latestRequest.current) return;
+      setError(err instanceof ApiError ? err.message : "We could not load the complaints. Please try again.");
     }
   }, [
     session?.accessToken,
@@ -72,192 +123,200 @@ export default function ComplaintManagementPage() {
   return (
     <AppShell
       allowedRoles={["officer", "supervisor", "admin"]}
-      title="Complaint Management"
-      subtitle="Search, filter, inspect policy gates, and open individual operational workspaces."
-    >
-      <section className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-            <Filter className="w-4 h-4 text-sky-700" />
-            <span>Operational Filters</span>
-          </div>
-          <button
-            onClick={() => void fetchComplaints()}
-            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Refresh
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+      title="Complaints"
+      subtitle={session?.departmentCode ? "Complaints that belong to your department." : undefined}
+      lead={
+        <form
+          role="search"
+          onSubmit={(e) => e.preventDefault()}
+          className="grid items-end gap-x-5 gap-y-5 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <Field id="search" label="Search">
             <input
-              type="text"
+              id="search"
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search ID, text, location..."
-              className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300"
+              placeholder="Number, words or place"
+              className="input"
             />
-          </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as ComplaintStatus | "")}
-            className="rounded-lg border border-slate-300 px-3 py-2 bg-white"
-          >
-            <option value="">All Statuses</option>
-            <option value="awaiting_review">Awaiting Review</option>
-            <option value="under_review">Under Review</option>
-            <option value="clarification_requested">Clarification Requested</option>
-            <option value="resolution_proposed">Resolution Proposed</option>
-            <option value="resolved">Resolved</option>
-            <option value="reopened">Reopened</option>
-            <option value="closed">Closed</option>
-          </select>
-
-          <select
-            value={channelFilter}
-            onChange={(e) => setChannelFilter(e.target.value as Channel | "")}
-            className="rounded-lg border border-slate-300 px-3 py-2 bg-white"
-          >
-            <option value="">All Channels</option>
-            <option value="telegram">Telegram</option>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="web">Web</option>
-            <option value="api">API</option>
-          </select>
-
-          <select
-            value={urgencyFilter}
-            onChange={(e) => setUrgencyFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 bg-white"
-          >
-            <option value="">All Priorities</option>
-            <option value="low">Low</option>
-            <option value="normal">Normal</option>
-            <option value="high">High</option>
-            <option value="urgent">Urgent</option>
-          </select>
-
-          <input
-            type="text"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            placeholder="Category code (e.g. hostel_dining)"
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
-
-          <input
-            type="text"
-            value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value)}
-            placeholder="Department code"
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
-
-          <select
-            value={slaFilter}
-            onChange={(e) => setSlaFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 bg-white"
-          >
-            <option value="">All SLA States</option>
-            <option value="overdue">Already Overdue</option>
-            <option value="high_risk">High / Critical Breach Risk</option>
-          </select>
-
-          <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+          </Field>
+          <Field id="status" label="Status">
+            <MasterSelect
+              id="status"
+              empty="All"
+              options={STATUS_CHOICES.map((value) => [value, STAFF_STATUS[value]])}
+              value={statusFilter}
+              onChange={setStatusFilter}
+            />
+          </Field>
+          <Field id="target" label="Target time">
+            <MasterSelect
+              id="target"
+              empty="All"
+              options={[
+                ["overdue", "Overdue"],
+                ["high_risk", "Likely to be late"],
+              ]}
+              value={slaFilter}
+              onChange={setSlaFilter}
+            />
+          </Field>
+          <Field id="urgency" label="Urgency">
+            <MasterSelect
+              id="urgency"
+              empty="All"
+              options={[
+                ["low", "Low"],
+                ["normal", "Normal"],
+                ["high", "High"],
+                ["urgent", "Urgent"],
+              ]}
+              value={urgencyFilter}
+              onChange={setUrgencyFilter}
+            />
+          </Field>
+          <Field id="category" label="Type">
+            <MasterSelect
+              id="category"
+              empty="All"
+              options={categories.map((c) => [c.category_code, shortCategory(c.category_name)])}
+              value={categoryFilter}
+              onChange={setCategoryFilter}
+            />
+          </Field>
+          {!session?.departmentCode && (
+            <Field id="department" label="Department">
+              <MasterSelect
+                id="department"
+                empty="All"
+                options={departments.map((d) => [d.department_code, d.department_name])}
+                value={departmentFilter}
+                onChange={setDepartmentFilter}
+              />
+            </Field>
+          )}
+          <Field id="channel" label="Sent from">
+            <MasterSelect
+              id="channel"
+              empty="All"
+              options={[
+                ["whatsapp", "WhatsApp"],
+                ["web", "Website"],
+                ["telegram", "Telegram"],
+              ]}
+              value={channelFilter}
+              onChange={(value) => setChannelFilter(value as Channel | "")}
+            />
+          </Field>
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 text-[17px]">
             <input
               type="checkbox"
+              className="size-6 shrink-0 accent-brand"
               checked={humanReviewOnly}
               onChange={(e) => setHumanReviewOnly(e.target.checked)}
             />
-            <span>Human Review Required Only</span>
+            Needs a person to decide
           </label>
-        </div>
-      </section>
-
+        </form>
+      }
+    >
       {error && (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800">
+        <Notice tone="error" onRetry={() => void fetchComplaints()}>
           {error}
-        </div>
+        </Notice>
       )}
 
-      <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">Loading grievance records...</div>
-        ) : items.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            No complaints matched the selected filter criteria.
+      {!items ? (
+        !error && <ListSkeleton rows={6} label="Loading complaints" />
+      ) : (
+        <section>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h2 role="status" className="text-[26px] leading-8 font-bold tracking-tight">
+              {items.length === 100 ? "Newest 100 complaints" : plural(items.length, "complaint")}
+            </h2>
+            {filtered && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-link min-h-11 cursor-pointer font-medium"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
-                <tr>
-                  <th className="py-3 px-4">Complaint ID</th>
-                  <th className="py-3 px-4">Channel &amp; Reporter</th>
-                  <th className="py-3 px-4">Category &amp; Dept</th>
-                  <th className="py-3 px-4">Location</th>
-                  <th className="py-3 px-4">Status &amp; Policy</th>
-                  <th className="py-3 px-4">SLA Forecast</th>
-                  <th className="py-3 px-4">Submitted</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {items.map((row) => (
-                  <tr key={row.complaint_id} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-mono font-semibold text-sky-800 whitespace-nowrap">
-                      <Link
-                        href={`/dashboard/complaints/${row.complaint_id}`}
-                        className="hover:underline"
-                      >
-                        {row.complaint_id}
-                      </Link>
-                      {row.incident_id && (
-                        <div className="text-[10px] text-indigo-700 font-sans mt-0.5">
-                          Linked Incident
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="capitalize font-medium text-slate-800">
-                        {row.originating_channel} ({row.language})
-                      </div>
-                      <div className="text-slate-500 font-mono">{row.masked_reporter_ref}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-slate-800">{row.category_label}</div>
-                      <div className="text-slate-500">
-                        {row.assigned_department_code || "Unassigned"} &bull; {row.urgency}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">{row.location}</td>
-                    <td className="py-3 px-4 space-y-1">
-                      <StatusBadge value={row.status} />
-                      {row.is_sensitive && (
-                        <div className="text-[10px] font-bold text-rose-700 uppercase">
-                          Sensitive &bull; Human Review
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 space-y-1">
-                      <RiskBadge value={row.sla_risk_level} />
-                      {row.is_already_overdue && (
-                        <div className="text-[10px] font-bold text-rose-700">Already Overdue</div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
-                      {new Date(row.created_at).toLocaleDateString()}
-                    </td>
+
+          {items.length === 0 ? (
+            <p className="mt-3 max-w-[60ch] text-[18px] leading-7 text-iron">
+              {filtered
+                ? "Nothing matches these filters. Clear them to see every complaint."
+                : "No complaints yet. New ones appear here as citizens report them."}
+            </p>
+          ) : (
+            <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Complaints">
+              <table className="data-table min-w-[1040px]">
+                <thead>
+                  <tr>
+                    <th scope="col">Complaint</th>
+                    <th scope="col">Department</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Target</th>
+                    <th scope="col">Late risk</th>
+                    <th scope="col">Sent</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                </thead>
+                <tbody>
+                  {items.map((row) => (
+                    <tr key={row.complaint_id}>
+                      <td>
+                        <Link
+                          href={`/dashboard/complaints/${row.complaint_id}`}
+                          className="text-[17px] font-semibold underline-offset-4 hover:underline"
+                        >
+                          {categoryName(row.category_code, row.category_label)}
+                        </Link>
+                        <div className="text-iron">
+                          {row.location}, <span className="tabular-nums">{row.complaint_id}</span>
+                        </div>
+                        <div className="mt-1 md:hidden">
+                          <StatusBadge value={row.status} />
+                        </div>
+                        {row.is_sensitive && (
+                          <div className="mt-1 inline-flex items-center gap-1.5">
+                            <LockKeyhole aria-hidden className="size-4 text-brand" />
+                            Confidential
+                          </div>
+                        )}
+                        {row.incident_id && <div className="mt-1">Part of an incident</div>}
+                      </td>
+                      <td>{departmentName(row.assigned_department_code) ?? "None yet"}</td>
+                      <td>
+                        <StatusBadge value={row.status} />
+                      </td>
+                      <td className="whitespace-nowrap">
+                        {row.is_already_overdue ? (
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-danger">
+                            <TriangleAlert aria-hidden className="size-[18px]" />
+                            Overdue
+                          </span>
+                        ) : row.status === "resolved" || row.status === "closed" ? (
+                          "Finished"
+                        ) : (
+                          "On time"
+                        )}
+                      </td>
+                      <td>
+                        <RiskBadge value={row.sla_risk_level} />
+                      </td>
+                      <td className="whitespace-nowrap">{formatDate(row.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
     </AppShell>
   );
 }

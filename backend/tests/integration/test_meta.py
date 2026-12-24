@@ -20,7 +20,7 @@ def test_meta_endpoint_exposes_phase1_capabilities(client: TestClient) -> None:
 
     body = response.json()
     assert body == {
-        "service": "HackFusion Grievance Redressal API",
+        "service": "TakrarSetu Grievance Redressal API",
         "version": "0.1.0",
         "environment": "test",
         "phase": 1,

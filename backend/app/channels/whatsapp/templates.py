@@ -34,8 +34,8 @@ APPROVED_WHATSAPP_TEMPLATES: dict[str, dict[Language, str]] = {
 def whatsapp_welcome_prompt() -> str:
     """Return multilingual WhatsApp onboarding prompt mirroring Telegram language choices."""
     return (
-        "HackFusion Grievance Portal\n"
-        "Submit and track institutional grievances cleanly via WhatsApp.\n\n"
+        "TakrarSetu - Nanded District Grievance Portal\n"
+        "Submit and track district grievances via WhatsApp.\n\n"
         "Reply with a language number or name:\n"
         "1. English (en)\n"
         "2. हिन्दी (hi)\n"

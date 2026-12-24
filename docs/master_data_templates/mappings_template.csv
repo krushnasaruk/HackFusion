@@ -1,6 +1,3 @@
 category_code,department_code,priority,is_primary,is_active,default_assignee
-academic_support,<REPLACE_WITH_DEPT_CODE>,1,true,true,
-facilities_maintenance,<REPLACE_WITH_DEPT_CODE>,1,true,true,
-hostel_dining,<REPLACE_WITH_DEPT_CODE>,1,true,true,
-administration_records,<REPLACE_WITH_DEPT_CODE>,1,true,true,
-other_general,<REPLACE_WITH_DEPT_CODE>,1,true,true,
+c003,d002,1,true,true,
+c017,d017,1,true,true,

@@ -3,9 +3,9 @@ requires = ["setuptools>=75.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hackfusion-backend"
+name = "takrarsetu-backend"
 version = "0.1.0"
-description = "HackFusion autonomous multi-agent AI grievance redressal backend"
+description = "TakrarSetu autonomous multi-agent AI grievance redressal backend"
 readme = "../README.md"
 requires-python = ">=3.11"
 dependencies = [

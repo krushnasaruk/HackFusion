@@ -105,7 +105,10 @@ async def test_complete_marathi_telegram_submission_and_backend_verification(
         _message_update(1, user_id=uid, chat_id=cid, text="/start"),
         deliver_replies=True,
     )
-    assert "HackFusion Student Grievance Redressal Portal" in reply_sender.sent[-1][0].text
+    assert (
+        "Welcome to TakrarSetu, the Nanded district grievance portal."
+        in reply_sender.sent[-1][0].text
+    )
 
     # 2. Select Marathi
     await adapter.process_raw_payload(
@@ -127,7 +130,7 @@ async def test_complete_marathi_telegram_submission_and_backend_verification(
         _callback_update(4, user_id=uid, chat_id=cid, data="cat:facilities_maintenance"),
         deliver_replies=True,
     )
-    assert "Building A, Block B, Library, Laboratory" in reply_sender.sent[-1][0].text
+    assert "शिवाजी नगर, नांदेड तालुका" in reply_sender.sent[-1][0].text
 
     # 5. Enter location
     await adapter.process_raw_payload(

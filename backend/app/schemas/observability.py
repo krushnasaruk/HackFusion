@@ -33,7 +33,7 @@ class ObservatoryNodeResponse(BaseModel):
 
 
 class ObservatoryEdgeResponse(BaseModel):
-    """Directed architectural relationship between real HackFusion components."""
+    """Directed architectural relationship between real TakrarSetu components."""
 
     model_config = ConfigDict(extra="forbid")
 

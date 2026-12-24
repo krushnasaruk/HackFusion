@@ -52,6 +52,14 @@ class StaffLoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class DevLoginRequest(BaseModel):
+    """Role to sign in as through the password-free development login."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+
+
 class CitizenChallengeRequest(BaseModel):
     """Request issuing a single-use channel verification challenge for citizen portal access."""
 

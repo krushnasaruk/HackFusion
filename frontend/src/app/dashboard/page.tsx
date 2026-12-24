@@ -2,11 +2,13 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Clock, FileWarning, Layers, ShieldAlert } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RiskBadge, StatusBadge } from "@/components/StatusBadge";
+import { KpiRow, KpiSkeleton, ListSkeleton, Notice, SectionTitle } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { plural, timeLeft } from "@/lib/format";
+import { useMasterLists } from "@/lib/masterLists";
 import {
   OfficerDashboardSummary,
   ProactiveRecommendation,
@@ -20,13 +22,11 @@ export default function OfficerDashboardPage() {
   const [slaOverview, setSlaOverview] = useState<SLAOverviewResponse | null>(null);
   const [queue, setQueue] = useState<StaffComplaintListItem[]>([]);
   const [recs, setRecs] = useState<ProactiveRecommendation[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { categoryName, departmentName } = useMasterLists();
   const [error, setError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!session?.accessToken) return;
-    setLoading(true);
-    setError(null);
     try {
       const [sumRes, slaRes, queueRes, recRes] = await Promise.all([
         apiFetch<OfficerDashboardSummary>("/staff/dashboard/summary", {
@@ -37,7 +37,7 @@ export default function OfficerDashboardPage() {
           token: session.accessToken,
           onUnauthorized: logout,
         }),
-        apiFetch<{ items: StaffComplaintListItem[] }>("/staff/complaints?limit=8", {
+        apiFetch<{ items: StaffComplaintListItem[] }>("/staff/complaints?limit=100", {
           token: session.accessToken,
           onUnauthorized: logout,
         }),
@@ -49,14 +49,13 @@ export default function OfficerDashboardPage() {
           },
         ),
       ]);
+      setError(null);
       setSummary(sumRes);
       setSlaOverview(slaRes);
       setQueue(queueRes.items);
       setRecs(recRes.items);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load dashboard metrics.");
-    } finally {
-      setLoading(false);
+      setError(err instanceof ApiError ? err.message : "We could not load the overview. Please try again.");
     }
   }, [session?.accessToken, logout]);
 
@@ -64,206 +63,204 @@ export default function OfficerDashboardPage() {
     void loadData();
   }, [loadData, eventSeq]);
 
-  const kpis = summary
-    ? [
-        { label: "Total Complaints", value: summary.total_complaints, icon: Layers, tone: "text-slate-900" },
-        { label: "Open Grievances", value: summary.open_complaints, icon: Clock, tone: "text-sky-700" },
-        { label: "Pending Intake/Clarification", value: summary.pending_complaints, icon: FileWarning, tone: "text-amber-700" },
-        { label: "Resolved / Closed", value: summary.resolved_complaints, icon: CheckCircle2, tone: "text-emerald-700" },
-        { label: "Already Overdue", value: summary.overdue_complaints, icon: AlertTriangle, tone: "text-rose-700" },
-        { label: "Predicted High/Critical Risk", value: summary.high_risk_complaints, icon: ShieldAlert, tone: "text-orange-700" },
-        { label: "Active Incidents", value: summary.active_incidents, icon: Layers, tone: "text-indigo-700" },
-        { label: "Awaiting Human Review", value: summary.awaiting_human_review, icon: ShieldAlert, tone: "text-violet-700" },
-      ]
-    : [];
-
-  const totalRiskSamples = slaOverview
-    ? Object.values(slaOverview.risk_distribution).reduce((acc, n) => acc + n, 0)
-    : 0;
+  const complaints = new Map(queue.map((item) => [item.complaint_id, item]));
+  const actFirst = [...(slaOverview?.items ?? [])]
+    .sort(
+      (a, b) =>
+        Number(b.is_already_overdue) - Number(a.is_already_overdue) ||
+        a.hours_remaining - b.hours_remaining,
+    )
+    .slice(0, 8);
+  const toReview = summary?.awaiting_human_review ?? 0;
+  const risks = Object.entries(slaOverview?.risk_distribution ?? {});
+  const riskMax = Math.max(1, ...risks.map(([, count]) => count));
 
   return (
     <AppShell
       allowedRoles={["officer", "supervisor", "admin"]}
-      title="Officer Operational Overview"
-      subtitle="Live metrics served strictly from unified grievance, policy, incident, and predictive APIs."
+      title={
+        !summary
+          ? "Overview"
+          : toReview > 0
+            ? `${plural(toReview, "complaint needs", "complaints need")} a person to decide`
+            : "No complaint is waiting for a decision"
+      }
+      subtitle={
+        summary &&
+        `${plural(summary.open_complaints, "complaint")} open, ${summary.resolved_complaints} finished.`
+      }
+      action={
+        toReview > 0 ? (
+          <Link href="/dashboard/complaints?review=1" className="btn btn-primary">
+            Review {toReview === 1 ? "it" : `these ${toReview}`}
+          </Link>
+        ) : undefined
+      }
     >
       {error && (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800">
+        <Notice tone="error" onRetry={() => void loadData()}>
           {error}
-        </div>
+        </Notice>
       )}
 
-      {loading && !summary ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 8 }).map((_, idx) => (
-            <div key={idx} className="h-24 rounded-xl bg-white border border-slate-200 animate-pulse" />
-          ))}
-        </div>
+      {!summary || !slaOverview ? (
+        !error && (
+          <>
+            <KpiSkeleton count={5} />
+            <ListSkeleton rows={5} label="Loading complaints" />
+          </>
+        )
       ) : (
         <>
-          <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            {kpis.map((card) => {
-              const Icon = card.icon;
-              return (
-                <div
-                  key={card.label}
-                  className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex items-start justify-between"
-                >
-                  <div>
-                    <p className="text-xs font-medium text-slate-500">{card.label}</p>
-                    <p className={`text-2xl font-bold tabular-nums mt-1 ${card.tone}`}>
-                      {card.value}
-                    </p>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <Icon className={`w-4 h-4 ${card.tone}`} />
-                  </div>
-                </div>
-              );
-            })}
-          </section>
+          <KpiRow
+            label="Key figures"
+            items={[
+              {
+                label: "Overdue",
+                value: summary.overdue_complaints,
+                note: "Open past the target time",
+                alarm: summary.overdue_complaints > 0,
+                link: { href: "/dashboard/complaints?target=overdue", label: "See overdue" },
+              },
+              {
+                label: "Due soon",
+                value: slaOverview.approaching_sla_deadline_count,
+                note: "Less than 24 hours left",
+                link: { href: "#act-first", label: "See the order" },
+              },
+              {
+                label: "Likely to be late",
+                value: summary.high_risk_complaints,
+                note: "High or critical risk. Experimental estimate",
+                link: { href: "/dashboard/complaints?target=high_risk", label: "See at risk" },
+              },
+              {
+                label: "Reopened by citizens",
+                value: summary.reopened_complaints,
+                note: "The citizen said it was not fixed",
+                link: { href: "/dashboard/complaints?status=reopened", label: "See reopened" },
+              },
+              {
+                label: "Active incidents",
+                value: summary.active_incidents,
+                note: "Several complaints about one problem",
+                link: { href: "/dashboard/incidents", label: "See incidents" },
+              },
+            ]}
+          />
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <section className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">Recent Grievance Queue</h2>
-                  <p className="text-xs text-slate-500">
-                    Multi-channel submissions unified across Telegram, WhatsApp, and Web.
-                  </p>
-                </div>
-                <Link
-                  href="/dashboard/complaints"
-                  className="text-xs font-semibold text-sky-700 hover:underline"
-                >
-                  Open full queue &rarr;
-                </Link>
-              </div>
-
-              {queue.length === 0 ? (
-                <p className="text-sm text-slate-500 py-6 text-center">
-                  No grievances recorded in your accessible queue.
+          <div className="grid gap-x-16 gap-y-12 xl:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
+            <section id="act-first" className="scroll-mt-24">
+              <SectionTitle
+                action={
+                  <Link href="/dashboard/complaints" className="text-link py-1 font-medium">
+                    See all complaints
+                  </Link>
+                }
+              >
+                Act on these first
+              </SectionTitle>
+              {actFirst.length === 0 ? (
+                <p className="mt-4 text-[17px] text-iron">
+                  No open complaints. New ones appear here as they arrive.
                 </p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 text-slate-500 uppercase">
-                      <tr>
-                        <th className="py-2 pr-3">ID</th>
-                        <th className="py-2 pr-3">Channel</th>
-                        <th className="py-2 pr-3">Category</th>
-                        <th className="py-2 pr-3">Status</th>
-                        <th className="py-2 pr-3">SLA Forecast</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {queue.map((item) => (
-                        <tr key={item.complaint_id} className="hover:bg-slate-50">
-                          <td className="py-2.5 pr-3 font-mono font-semibold text-sky-800">
-                            <Link
-                              href={`/dashboard/complaints/${item.complaint_id}`}
-                              className="hover:underline"
-                            >
-                              {item.complaint_id}
-                            </Link>
-                          </td>
-                          <td className="py-2.5 pr-3 capitalize">{item.originating_channel}</td>
-                          <td className="py-2.5 pr-3">{item.category_label}</td>
-                          <td className="py-2.5 pr-3">
-                            <StatusBadge value={item.status} />
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <div className="flex items-center gap-1.5">
-                              <RiskBadge value={item.sla_risk_level} />
-                              {item.is_already_overdue && (
-                                <span className="text-[10px] font-bold text-rose-700 uppercase">
-                                  Overdue
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <ul className="mt-3 divide-y divide-brand-100">
+                  {actFirst.map((item) => {
+                    const row = complaints.get(item.complaint_id);
+                    return (
+                      <li
+                        key={item.complaint_id}
+                        className="grid gap-x-8 gap-y-1.5 py-5 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.9fr)]"
+                      >
+                        <div>
+                          <Link
+                            href={`/dashboard/complaints/${item.complaint_id}`}
+                            className="text-[18px] leading-6 font-semibold underline-offset-4 hover:underline"
+                          >
+                            {categoryName(item.category_code, row?.category_label)}
+                          </Link>
+                          <p className="mt-0.5 text-[16px] text-iron">
+                            {row?.location && `${row.location}, `}
+                            <span className="tabular-nums">{item.complaint_id}</span>
+                          </p>
+                        </div>
+                        <div className="text-[16px]">
+                          <StatusBadge value={item.status} />
+                          <p className="mt-0.5 text-iron">
+                            {departmentName(row?.assigned_department_code) ?? "No department yet"}
+                          </p>
+                        </div>
+                        <div className="text-[16px]">
+                          <p
+                            className={`font-semibold tabular-nums ${item.is_already_overdue ? "text-danger" : ""}`}
+                          >
+                            {timeLeft(item.hours_remaining)}
+                          </p>
+                          <p className="mt-0.5 text-iron">
+                            Late risk: <RiskBadge value={item.prediction.risk_level} />
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </section>
 
-            <section className="space-y-6">
-              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">SLA Risk Distribution</h2>
-                  {slaOverview?.is_experimental && (
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                      Experimental Model
-                    </span>
-                  )}
-                </div>
-                {slaOverview && totalRiskSamples > 0 ? (
-                  <div className="space-y-2.5">
-                    {Object.entries(slaOverview.risk_distribution).map(([band, count]) => {
-                      const pct = Math.round((count / Math.max(totalRiskSamples, 1)) * 100);
-                      return (
-                        <div key={band} className="space-y-1">
-                          <div className="flex justify-between text-xs">
-                            <span className="capitalize font-medium text-slate-700">
-                              {band.replace(/_/g, " ")}
-                            </span>
-                            <span className="tabular-nums text-slate-500">
-                              {count} ({pct}%)
-                            </span>
-                          </div>
-                          <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                            <div
-                              className="h-full bg-sky-600 rounded-full"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                    <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
-                      {slaOverview.note}
-                    </p>
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-500">No active predictive samples yet.</p>
-                )}
-              </div>
+            <div className="space-y-12">
+              <section>
+                <SectionTitle>Risk of being late</SectionTitle>
+                <p className="mt-1.5 text-[16px] leading-6 text-iron">
+                  Open complaints by estimated risk. Learned from synthetic past cases, so use it as
+                  a hint only.
+                </p>
+                <dl className="mt-5 space-y-3 text-[16px]">
+                  {risks.map(([band, count]) => (
+                    <div key={band} className="grid grid-cols-[132px_minmax(0,1fr)] items-center gap-4">
+                      <dt>
+                        <RiskBadge value={band} />
+                      </dt>
+                      <dd className="flex items-center gap-3 font-semibold tabular-nums">
+                        <span
+                          aria-hidden
+                          className="h-5 rounded-r-[4px] bg-brand"
+                          style={{ width: `${(count / riskMax) * 80}%` }}
+                        />
+                        {count}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
 
-              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-                <h2 className="text-sm font-bold text-slate-900 mb-3">
-                  Pending Proactive Recommendations
-                </h2>
+              <section>
+                <SectionTitle>Suggestions to review</SectionTitle>
                 {recs.length === 0 ? (
-                  <p className="text-xs text-slate-500">No pending recommendations.</p>
+                  <p className="mt-3 text-[17px] leading-7 text-iron">
+                    No suggestions waiting. The system adds one when it sees a likely delay or a
+                    repeat problem.
+                  </p>
                 ) : (
-                  <ul className="space-y-2.5 text-xs">
+                  <ul className="mt-2 divide-y divide-brand-100">
                     {recs.map((rec) => (
-                      <li
-                        key={rec.recommendation_id}
-                        className="p-2.5 rounded-lg border border-slate-100 bg-slate-50 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-900">{rec.title}</span>
-                          <RiskBadge value={rec.risk_level} />
-                        </div>
-                        <p className="text-slate-600 line-clamp-2">{rec.reason}</p>
+                      <li key={rec.recommendation_id} className="py-4 text-[16px] leading-6">
+                        <p className="text-[17px] font-semibold">{rec.title}</p>
+                        <p className="mt-1 text-iron">{rec.reason}</p>
                         {rec.complaint_id && (
                           <Link
                             href={`/dashboard/complaints/${rec.complaint_id}`}
-                            className="inline-block text-sky-700 font-medium hover:underline"
+                            className="text-link mt-1 inline-block py-1 font-medium"
                           >
-                            Review {rec.complaint_id} &rarr;
+                            Open {rec.complaint_id}
                           </Link>
                         )}
                       </li>
                     ))}
                   </ul>
                 )}
-              </div>
-            </section>
+              </section>
+            </div>
           </div>
         </>
       )}

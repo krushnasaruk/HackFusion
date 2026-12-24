@@ -24,7 +24,7 @@ def test_root_health_returns_expected_fields_without_internal_leaks(
     payload = response.json()
     assert payload == {
         "status": "ok",
-        "service": "HackFusion Grievance Redressal API",
+        "service": "TakrarSetu Grievance Redressal API",
         "version": "0.1.0",
         "environment": "test",
     }
@@ -35,7 +35,7 @@ def test_versioned_health_mirrors_root_health(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
-        "service": "HackFusion Grievance Redressal API",
+        "service": "TakrarSetu Grievance Redressal API",
         "version": "0.1.0",
         "environment": "test",
     }

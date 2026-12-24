@@ -1,4 +1,4 @@
-"""Strict CSV parser and row-level validator for HackFusion master data."""
+"""Strict CSV parser and row-level validator for TakrarSetu master data."""
 
 from __future__ import annotations
 

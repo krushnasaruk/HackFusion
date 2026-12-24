@@ -41,11 +41,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     else:
         context = {"container_initialized": False}
 
-    logger.info("Starting HackFusion backend service", extra={"context": context})
+    logger.info("Starting TakrarSetu backend service", extra={"context": context})
     try:
         yield
     finally:
-        logger.info("Shutting down HackFusion backend service")
+        logger.info("Shutting down TakrarSetu backend service")
         if isinstance(container, ServiceContainer):
             if isinstance(container.observability_tracer, LangfuseCompatibleTracer):
                 try:
@@ -79,15 +79,6 @@ def create_app(
     )
     fastapi_app.state.container = resolved_container
 
-    if resolved_settings.cors_allowed_origins:
-        fastapi_app.add_middleware(
-            CORSMiddleware,
-            allow_origins=resolved_settings.cors_allowed_origins,
-            allow_credentials=False,
-            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Last-Event-ID"],
-        )
-
     if resolved_settings.rate_limit_enabled:
         fastapi_app.add_middleware(
             RateLimitMiddleware,
@@ -96,6 +87,17 @@ def create_app(
             auth_requests_per_minute=resolved_settings.rate_limit_auth_requests_per_minute,
             trust_proxy_headers=resolved_settings.trust_proxy_headers,
             trusted_proxy_ips=tuple(resolved_settings.trusted_proxy_ips),
+        )
+
+    # Outside the rate limiter, so a 429 still carries CORS headers and a preflight
+    # is not counted as a second request.
+    if resolved_settings.cors_allowed_origins:
+        fastapi_app.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved_settings.cors_allowed_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Last-Event-ID"],
         )
 
     # Added after CORS so RequestContextMiddleware runs outermost and guarantees

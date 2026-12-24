@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Layers, PlusCircle } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { RiskBadge } from "@/components/StatusBadge";
+import { MasterSelect } from "@/components/MasterSelect";
+import { RiskBadge, StatusBadge } from "@/components/StatusBadge";
+import { Disclosure, Facts, Field, ListSkeleton, Notice, SectionTitle } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatDate, humanize, plural, shortCategory } from "@/lib/format";
+import { useMasterLists } from "@/lib/masterLists";
 import { IncidentRecord } from "@/lib/types";
 
 interface IncidentMemberItem {
@@ -34,20 +37,24 @@ interface IncidentRiskSummary {
 
 export default function IncidentsPage() {
   const { session, logout, eventSeq } = useAuth();
-  const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
+  const [incidents, setIncidents] = useState<IncidentRecord[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [members, setMembers] = useState<IncidentMemberItem[]>([]);
+  const [members, setMembers] = useState<IncidentMemberItem[] | null>(null);
   const [risk, setRisk] = useState<IncidentRiskSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const { categories, categoryName } = useMasterLists();
+  const shownId = useRef<string | null>(null);
 
   const [newTitle, setNewTitle] = useState("");
-  const [newCategory, setNewCategory] = useState("hostel_dining");
-  const [newJurisdiction, setNewJurisdiction] = useState("Pune District");
+  const [newCategory, setNewCategory] = useState("");
+  const [newJurisdiction, setNewJurisdiction] = useState("Nanded District");
   const [newLocality, setNewLocality] = useState("");
   const [newInitialComplaintId, setNewInitialComplaintId] = useState("");
   const [linkComplaintId, setLinkComplaintId] = useState("");
-  const [linkReason, setLinkReason] = useState("Verified matching civic issue in locality.");
+  const [linkReason, setLinkReason] = useState("Same problem in the same place.");
 
   const loadIncidents = useCallback(async () => {
     if (!session?.accessToken) return;
@@ -57,11 +64,12 @@ export default function IncidentsPage() {
         onUnauthorized: logout,
       });
       setIncidents(res.items);
+      setError(null);
       if (res.items.length > 0) {
         setSelectedId((prev) => prev || res.items[0].incident_id);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load incidents.");
+      setError(err instanceof ApiError ? err.message : "We could not load the incidents. Please try again.");
     }
   }, [session?.accessToken, logout]);
 
@@ -79,10 +87,11 @@ export default function IncidentsPage() {
             onUnauthorized: logout,
           }),
         ]);
+        if (shownId.current !== incId) return;
         setMembers(memRes.items);
         setRisk(riskRes);
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : "Failed to inspect incident members.");
+        setError(err instanceof ApiError ? err.message : "We could not load this incident. Please try again.");
       }
     },
     [session?.accessToken, logout],
@@ -93,6 +102,9 @@ export default function IncidentsPage() {
   }, [loadIncidents, eventSeq]);
 
   useEffect(() => {
+    shownId.current = selectedId;
+    setMembers(null);
+    setRisk(null);
     if (selectedId) void loadIncidentDetail(selectedId);
   }, [selectedId, loadIncidentDetail]);
 
@@ -101,26 +113,29 @@ export default function IncidentsPage() {
     if (!session?.accessToken || submitting) return;
     setSubmitting(true);
     setError(null);
+    setNotice(null);
     try {
       const initId = newInitialComplaintId.trim().toUpperCase();
       const created = await apiFetch<IncidentRecord>("/incidents", {
         method: "POST",
         token: session.accessToken,
         body: {
-          title: newTitle,
+          title: newTitle.trim(),
           category_code: newCategory,
-          jurisdiction: newJurisdiction,
-          locality: newLocality || null,
+          jurisdiction: newJurisdiction.trim(),
+          locality: newLocality.trim() || null,
           ...(initId ? { initial_complaint_id: initId } : {}),
         },
         onUnauthorized: logout,
       });
       setNewTitle("");
       setNewInitialComplaintId("");
+      setCreating(false);
+      setNotice(`${created.incident_reference} was made.`);
       setSelectedId(created.incident_id);
       await loadIncidents();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to create incident.");
+      setError(err instanceof ApiError ? err.message : "The incident was not made. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -131,6 +146,7 @@ export default function IncidentsPage() {
     if (!session?.accessToken || !selectedId || submitting) return;
     setSubmitting(true);
     setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/incidents/${selectedId}/complaints`, {
         method: "POST",
@@ -143,210 +159,252 @@ export default function IncidentsPage() {
         onUnauthorized: logout,
       });
       setLinkComplaintId("");
+      setNotice("The complaint was added. It keeps its own number and history.");
       await loadIncidents();
       await loadIncidentDetail(selectedId);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to link complaint.");
+      setError(err instanceof ApiError ? err.message : "The complaint was not added. Please try again.");
     } finally {
       setSubmitting(false);
     }
   };
 
+  const selected = incidents?.find((inc) => inc.incident_id === selectedId);
+
   return (
     <AppShell
       allowedRoles={["officer", "supervisor", "admin"]}
-      title="Recurring Civic Incidents"
-      subtitle="Group related grievances non-destructively while preserving every citizen's individual complaint record and ID."
-    >
-      {error && (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800">
-          {error}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="space-y-4">
+      title="Incidents"
+      subtitle="One incident groups complaints about the same problem. Every citizen keeps their own complaint and number."
+      action={
+        <button
+          type="button"
+          aria-expanded={creating}
+          aria-controls="new-incident"
+          onClick={() => setCreating((prev) => !prev)}
+          className={`btn ${creating ? "btn-ghost" : "btn-primary"}`}
+        >
+          {creating ? "Cancel" : "New incident"}
+        </button>
+      }
+      lead={
+        creating && (
           <form
+            id="new-incident"
             onSubmit={createIncident}
-            className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2.5 text-xs"
+            className="grid items-end gap-5 rounded-[4px] border border-brand-200 bg-white p-6 md:grid-cols-2 lg:grid-cols-3"
           >
-            <div className="flex items-center gap-1.5 font-bold text-sm text-slate-900">
-              <PlusCircle className="w-4 h-4 text-sky-700" />
-              New Incident Cluster
-            </div>
-            <input
-              type="text"
-              required
-              minLength={5}
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Incident cluster title..."
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5"
-            />
-            <div className="grid grid-cols-2 gap-2">
+            <Field id="newTitle" label="Name" hint="For example: Water leak, Shivaji Nagar">
               <input
+                id="newTitle"
                 type="text"
                 required
-                value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value)}
-                placeholder="Category code"
-                className="rounded border border-slate-300 px-2.5 py-1.5"
+                minLength={5}
+                autoFocus
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                className="input"
               />
+            </Field>
+            <Field id="newCategory" label="Type of problem">
+              <MasterSelect
+                id="newCategory"
+                required
+                empty="Choose a type"
+                options={categories.map((c) => [c.category_code, shortCategory(c.category_name)])}
+                value={newCategory}
+                onChange={setNewCategory}
+              />
+            </Field>
+            <Field
+              id="newComplaint"
+              label={session?.role === "admin" ? "First complaint (optional)" : "First complaint"}
+              hint="Its number, for example HF-2026-1A2B3C4D"
+            >
               <input
+                id="newComplaint"
+                type="text"
+                required={session?.role !== "admin"}
+                value={newInitialComplaintId}
+                onChange={(e) => setNewInitialComplaintId(e.target.value)}
+                className="input uppercase"
+              />
+            </Field>
+            <Field id="newArea" label="Area">
+              <input
+                id="newArea"
                 type="text"
                 required
+                minLength={2}
                 value={newJurisdiction}
                 onChange={(e) => setNewJurisdiction(e.target.value)}
-                placeholder="Jurisdiction"
-                className="rounded border border-slate-300 px-2.5 py-1.5"
+                className="input"
               />
-            </div>
-            <input
-              type="text"
-              value={newLocality}
-              onChange={(e) => setNewLocality(e.target.value)}
-              placeholder="Locality (optional)"
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5"
-            />
-            <input
-              type="text"
-              required={session?.role !== "admin"}
-              value={newInitialComplaintId}
-              onChange={(e) => setNewInitialComplaintId(e.target.value)}
-              placeholder={
-                session?.role === "admin"
-                  ? "Initial Complaint ID (optional HF-YYYY-XXXXXXXX)"
-                  : "Initial Complaint ID (required HF-YYYY-XXXXXXXX)"
-              }
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono uppercase"
-            />
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-lg bg-sky-700 text-white py-2 font-semibold cursor-pointer disabled:opacity-50"
-            >
-              Create Cluster
+            </Field>
+            <Field id="newLocality" label="Place (optional)">
+              <input
+                id="newLocality"
+                type="text"
+                value={newLocality}
+                onChange={(e) => setNewLocality(e.target.value)}
+                className="input"
+              />
+            </Field>
+            <button type="submit" disabled={submitting} className="btn btn-primary justify-self-start">
+              {submitting ? "Saving" : "Make incident"}
             </button>
           </form>
+        )
+      }
+    >
+      {error && (
+        <Notice tone="error" onRetry={incidents ? undefined : () => void loadIncidents()}>
+          {error}
+        </Notice>
+      )}
+      {notice && <Notice tone="success">{notice}</Notice>}
 
-          <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 shadow-sm">
-            {incidents.length === 0 ? (
-              <div className="p-4 text-xs text-slate-500">No incident clusters created yet.</div>
-            ) : (
-              incidents.map((inc) => (
-                <button
-                  key={inc.incident_id}
-                  onClick={() => setSelectedId(inc.incident_id)}
-                  className={`w-full text-left p-3.5 text-xs transition cursor-pointer ${
-                    selectedId === inc.incident_id ? "bg-sky-50" : "hover:bg-slate-50"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-sky-900">
-                      {inc.incident_reference}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 tabular-nums">
-                      {inc.complaint_count} linked
-                    </span>
-                  </div>
-                  <div className="font-medium text-slate-800 mt-1">{inc.title}</div>
-                  <div className="text-slate-500 mt-0.5">
-                    {inc.jurisdiction} &bull; {inc.category_code}
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-
-        <section className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-5">
-          {!selectedId ? (
-            <div className="text-sm text-slate-500 text-center py-8">
-              Select an incident cluster to inspect linked complaints and recurrence signals.
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Layers className="w-5 h-5 text-indigo-700" />
-                  <h2 className="text-base font-bold text-slate-900">Linked Grievances</h2>
-                </div>
-                {risk && <RiskBadge value={risk.recurrence_risk} />}
-              </div>
-
-              {risk && (
-                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-xs space-y-1">
-                  <div className="font-semibold text-slate-800">{risk.summary}</div>
-                  <div className="text-slate-600 tabular-nums">
-                    24h velocity: {risk.recent_24h_count} &bull; 7d velocity: {risk.recent_7d_count}{" "}
-                    &bull; Overdue members: {risk.overdue_linked_complaints}
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={linkComplaint} className="flex flex-wrap gap-2 text-xs">
-                <input
-                  type="text"
-                  required
-                  value={linkComplaintId}
-                  onChange={(e) => setLinkComplaintId(e.target.value)}
-                  placeholder="HF-2026-XXXXXXXX"
-                  className="rounded border border-slate-300 px-3 py-1.5 font-mono uppercase"
-                />
-                <input
-                  type="text"
-                  required
-                  value={linkReason}
-                  onChange={(e) => setLinkReason(e.target.value)}
-                  placeholder="Linking reason..."
-                  className="flex-1 min-w-[200px] rounded border border-slate-300 px-3 py-1.5"
-                />
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-1.5 rounded bg-indigo-700 text-white font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  Link Complaint
-                </button>
-              </form>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 text-slate-500 uppercase">
-                    <tr>
-                      <th className="py-2 pr-3">Complaint ID</th>
-                      <th className="py-2 pr-3">Channel &amp; Masked Citizen</th>
-                      <th className="py-2 pr-3">Location</th>
-                      <th className="py-2 pr-3">Relation</th>
-                      <th className="py-2 pr-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {members.map((m) => (
-                      <tr key={m.complaint_id}>
-                        <td className="py-2.5 pr-3 font-mono font-semibold text-sky-800">
-                          <Link
-                            href={`/dashboard/complaints/${m.complaint_id}`}
-                            className="hover:underline"
-                          >
-                            {m.complaint_id}
-                          </Link>
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          {m.originating_channel} ({m.masked_user_ref})
-                        </td>
-                        <td className="py-2.5 pr-3">{m.location}</td>
-                        <td className="py-2.5 pr-3 capitalize">{m.relationship_type}</td>
-                        <td className="py-2.5 pr-3 capitalize">{m.status.replace(/_/g, " ")}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
+      {!incidents ? (
+        !error && <ListSkeleton label="Loading incidents" />
+      ) : incidents.length === 0 ? (
+        <section className="max-w-[60ch]">
+          <h2 className="text-[26px] leading-8 font-bold tracking-tight">No incidents yet</h2>
+          <p className="mt-3 text-[18px] leading-7 text-iron">
+            When several citizens report the same leak or outage, group their complaints here and fix
+            them together. You can also do it from a complaint, under Other actions.
+          </p>
         </section>
-      </div>
+      ) : (
+        <div className="grid gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <ul aria-label="Incidents" className="divide-y divide-brand-100 self-start border-y border-brand-100">
+            {incidents.map((inc) => {
+              const current = inc.incident_id === selectedId;
+              return (
+                <li key={inc.incident_id}>
+                  <button
+                    type="button"
+                    aria-pressed={current}
+                    onClick={() => setSelectedId(inc.incident_id)}
+                    className={`w-full cursor-pointer border-l-[3px] px-5 py-4 text-left text-[16px] leading-6 ${
+                      current ? "border-brand bg-brand-100" : "border-transparent hover:bg-brand-tint"
+                    }`}
+                  >
+                    <span className="block text-[18px] font-semibold">{inc.title}</span>
+                    <span className="block text-iron">
+                      {plural(inc.complaint_count, "complaint")}, {inc.locality || inc.jurisdiction}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          {selected && (
+            <section aria-label={selected.title} className="space-y-9">
+              <div>
+                <h2 className="text-[30px] leading-9 font-bold tracking-tight">{selected.title}</h2>
+                <p className="mt-1.5 text-[17px] text-iron">
+                  {selected.incident_reference}, {categoryName(selected.category_code)},{" "}
+                  {humanize(selected.status).toLowerCase()}, first report{" "}
+                  {formatDate(selected.first_reported_at)}
+                </p>
+                {risk && (
+                  <>
+                    <p className="mt-4 max-w-[70ch] text-[18px] leading-7">{risk.summary}</p>
+                    <div className="mt-6">
+                      <Facts
+                        items={[
+                          ["New in 24 hours", risk.recent_24h_count],
+                          ["New in 7 days", risk.recent_7d_count],
+                          ["Overdue", risk.overdue_linked_complaints],
+                          ["Chance it comes back", <RiskBadge key="r" value={risk.recurrence_risk} />],
+                        ]}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div>
+                <SectionTitle>Complaints in it</SectionTitle>
+                {!members ? (
+                  <div className="mt-4">
+                    <ListSkeleton rows={3} label="Loading complaints" />
+                  </div>
+                ) : members.length === 0 ? (
+                  <p className="mt-3 text-[17px] text-iron">None yet. Add the first one below.</p>
+                ) : (
+                  <div className="mt-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Complaints in this incident">
+                    <table className="data-table min-w-[720px]">
+                      <thead>
+                        <tr>
+                          <th scope="col">Complaint</th>
+                          <th scope="col">Place</th>
+                          <th scope="col">Citizen</th>
+                          <th scope="col">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {members.map((m) => (
+                          <tr key={m.complaint_id}>
+                            <td>
+                              <Link
+                                href={`/dashboard/complaints/${m.complaint_id}`}
+                                className="text-link font-semibold tabular-nums"
+                              >
+                                {m.complaint_id}
+                              </Link>
+                              <div className="text-iron">{humanize(m.relationship_type)}</div>
+                            </td>
+                            <td>{m.location}</td>
+                            <td>{m.masked_user_ref}</td>
+                            <td>
+                              <StatusBadge value={m.status} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="mt-6 border-y border-brand-200">
+                  <Disclosure title="Add a complaint">
+                    <form
+                      onSubmit={linkComplaint}
+                      className="grid items-end gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto]"
+                    >
+                      <Field id="linkId" label="Complaint number">
+                        <input
+                          id="linkId"
+                          type="text"
+                          required
+                          value={linkComplaintId}
+                          onChange={(e) => setLinkComplaintId(e.target.value)}
+                          className="input uppercase"
+                        />
+                      </Field>
+                      <Field id="linkReason" label="Why it belongs here">
+                        <input
+                          id="linkReason"
+                          type="text"
+                          required
+                          minLength={5}
+                          value={linkReason}
+                          onChange={(e) => setLinkReason(e.target.value)}
+                          className="input"
+                        />
+                      </Field>
+                      <button type="submit" disabled={submitting} className="btn btn-primary">
+                        Add
+                      </button>
+                    </form>
+                  </Disclosure>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
     </AppShell>
   );
 }

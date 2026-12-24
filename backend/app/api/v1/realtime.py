@@ -88,6 +88,7 @@ async def stream_events_sse(
     )
     resume_cursor = last_event_id or cursor
 
+    # Events are unnamed so browsers deliver them to EventSource.onmessage; the type is in the data.
     async def event_generator() -> AsyncIterator[str]:
         sent_count = 0
         async with container.realtime_broker.subscribe(
@@ -96,7 +97,7 @@ async def stream_events_sse(
         ) as (replay, queue):
             for ev in replay:
                 data_json = _serialize_realtime_event(ev)
-                yield f"id: {ev.event_id}\nevent: {ev.event_type}\ndata: {data_json}\n\n"
+                yield f"id: {ev.event_id}\ndata: {data_json}\n\n"
                 sent_count += 1
                 if max_events is not None and sent_count >= max_events:
                     return
@@ -108,7 +109,7 @@ async def stream_events_sse(
                 try:
                     ev = await asyncio.wait_for(queue.get(), timeout=15.0)
                     data_json = _serialize_realtime_event(ev)
-                    yield f"id: {ev.event_id}\nevent: {ev.event_type}\ndata: {data_json}\n\n"
+                    yield f"id: {ev.event_id}\ndata: {data_json}\n\n"
                     sent_count += 1
                     if max_events is not None and sent_count >= max_events:
                         return

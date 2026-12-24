@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
+
+# The only values the ai_execution_traces check constraint accepts.
+SpanStatus = Literal["running", "completed", "failed", "skipped", "awaiting_human"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,7 +19,7 @@ class TelemetryEventRecord:
     component_id: str
     component_type: str
     event_type: str
-    status: str
+    status: SpanStatus
     started_at: datetime
     created_at: datetime
     event_id: UUID = field(default_factory=uuid4)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseApiErrorPayload, tokenResponseToSession } from "../src/lib/api.ts";
+import { apiFetch, parseApiErrorPayload, tokenResponseToSession } from "../src/lib/api.ts";
 import {
   applyRealtimeEvent,
   persistAuthSession,
@@ -169,4 +169,20 @@ test("ModelDriftReport and OperationalStatus DTO types match backend fields", ()
   };
   assert.equal(drift.feature_reports[0]?.feature_name, "department_open_backlog");
   assert.equal(ops.telemetry.worker_iterations, 7);
+});
+
+test("apiFetch marks a pre-serialised JSON body as JSON", async () => {
+  const realFetch = globalThis.fetch;
+  let sent: RequestInit | undefined;
+  globalThis.fetch = async (_url, init) => {
+    sent = init;
+    return Response.json({ ok: true });
+  };
+  try {
+    await apiFetch("/complaints", { method: "POST", body: JSON.stringify({ a: 1 }) });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(new Headers(sent?.headers).get("Content-Type"), "application/json");
+  assert.equal(sent?.body, '{"a":1}');
 });

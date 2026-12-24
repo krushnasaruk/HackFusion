@@ -18,7 +18,7 @@ from app.api.dependencies import (
     get_notification_service,
 )
 from app.core.config import Settings
-from app.core.errors import AuthenticationError, ServiceUnavailableError
+from app.core.errors import AuthenticationError, NotFoundError, ServiceUnavailableError
 from app.core.logging import request_id_var
 from app.core.security import (
     create_signed_token,
@@ -41,16 +41,24 @@ from app.schemas.phase8 import (
     CitizenChallengeRequest,
     CitizenChallengeResponse,
     CitizenTrackAuthRequest,
+    DevLoginRequest,
     StaffLoginRequest,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+# Department accounts: "water" matches the official directory (D002), "hostel" the test fixtures.
 _DEV_STAFF_DIRECTORY: dict[str, tuple[str, Role, str | None, tuple[str, ...]]] = {
     "officer": (
         "OFF-001",
         Role.OFFICER,
         None,
+        ("complaints:read", "complaints:triage", "complaints:manage"),
+    ),
+    "officer_water": (
+        "OFF-WATER-01",
+        Role.OFFICER,
+        "d002",
         ("complaints:read", "complaints:triage", "complaints:manage"),
     ),
     "officer_hostel": (
@@ -64,6 +72,12 @@ _DEV_STAFF_DIRECTORY: dict[str, tuple[str, Role, str | None, tuple[str, ...]]] =
         Role.SUPERVISOR,
         None,
         ("complaints:read", "complaints:manage", "supervisor:review", "analytics:read", "ops:read"),
+    ),
+    "supervisor_water": (
+        "SUP-WATER-01",
+        Role.SUPERVISOR,
+        "d002",
+        ("complaints:read", "complaints:manage", "supervisor:review", "analytics:read"),
     ),
     "supervisor_hostel": (
         "SUP-HOSTEL-01",
@@ -79,6 +93,8 @@ _DEV_STAFF_DIRECTORY: dict[str, tuple[str, Role, str | None, tuple[str, ...]]] =
     ),
 }
 
+_DEV_CITIZEN_REF = "demo-citizen-1"
+
 
 def _require_signing_secret(settings: Settings) -> str:
     if (
@@ -90,6 +106,34 @@ def _require_signing_secret(settings: Settings) -> str:
             code="auth_not_configured",
         )
     return settings.auth_signing_secret.get_secret_value().strip()
+
+
+def _staff_session(
+    account: tuple[str, Role, str | None, tuple[str, ...]],
+    *,
+    signing_secret: str,
+    settings: Settings,
+    clock: Clock,
+) -> AuthTokenResponse:
+    actor_id, role, dept_code, scopes = account
+    token = create_signed_token(
+        actor_id=actor_id,
+        role=role,
+        signing_secret=signing_secret,
+        issuer=settings.auth_issuer,
+        ttl_seconds=settings.auth_token_ttl_seconds,
+        now=clock.now_utc(),
+        department_code=dept_code,
+        scopes=scopes,
+    )
+    return AuthTokenResponse(
+        access_token=token,
+        expires_in=settings.auth_token_ttl_seconds,
+        actor_id=actor_id,
+        role=role,
+        department_code=dept_code,
+        scopes=list(scopes),
+    )
 
 
 @router.post("/login", response_model=AuthTokenResponse)
@@ -124,23 +168,53 @@ async def staff_login(
     if account is None or not pw_ok:
         raise AuthenticationError("Invalid credentials.", code="invalid_credentials")
 
-    actor_id, role, dept_code, scopes = account
+    return _staff_session(account, signing_secret=signing_secret, settings=settings, clock=clock)
+
+
+@router.post("/dev-login", response_model=AuthTokenResponse)
+async def dev_login(
+    payload: DevLoginRequest,
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> AuthTokenResponse:
+    """Sign a developer in as a role without a password. Settings allow it only in development."""
+    if not settings.auth_dev_login_enabled:
+        raise NotFoundError(
+            "Developer sign-in is off. Set AUTH_DEV_LOGIN_ENABLED=true in backend/.env.",
+            code="dev_login_disabled",
+        )
+    signing_secret = _require_signing_secret(settings)
+    if payload.role != Role.STUDENT:
+        return _staff_session(
+            _DEV_STAFF_DIRECTORY[payload.role.value],
+            signing_secret=signing_secret,
+            settings=settings,
+            clock=clock,
+        )
+    scopes = (
+        "complaints:create",
+        "complaints:read",
+        "complaints:respond",
+        "notifications:read",
+    )
     token = create_signed_token(
-        actor_id=actor_id,
-        role=role,
+        actor_id=_DEV_CITIZEN_REF,
+        role=Role.STUDENT,
         signing_secret=signing_secret,
         issuer=settings.auth_issuer,
         ttl_seconds=settings.auth_token_ttl_seconds,
         now=clock.now_utc(),
-        department_code=dept_code,
+        is_confidential_masked=True,
         scopes=scopes,
+        channel=Channel.WEB.value,
+        channel_user_ref=_DEV_CITIZEN_REF,
     )
     return AuthTokenResponse(
         access_token=token,
         expires_in=settings.auth_token_ttl_seconds,
-        actor_id=actor_id,
-        role=role,
-        department_code=dept_code,
+        actor_id=_DEV_CITIZEN_REF,
+        role=Role.STUDENT,
+        department_code=None,
         scopes=list(scopes),
     )
 
@@ -273,7 +347,7 @@ async def issue_citizen_verification_challenge(
     outcome = await notification_service.dispatch_ephemeral_channel_message(
         recipient_channel=notif_channel,
         recipient_user_ref=provided_ref,
-        subject=f"HackFusion Verification Code ({cleaned_id})",
+        subject=f"TakrarSetu Verification Code ({cleaned_id})",
         body=(
             f"Your single-use verification code for grievance {cleaned_id} is {code}. "
             f"It expires in {settings.citizen_challenge_ttl_seconds // 60} minutes."

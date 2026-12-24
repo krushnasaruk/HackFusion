@@ -1,4 +1,4 @@
-"""SQLAlchemy Core table definitions for HackFusion PostgreSQL persistence."""
+"""SQLAlchemy Core table definitions for TakrarSetu PostgreSQL persistence."""
 
 from __future__ import annotations
 

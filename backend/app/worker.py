@@ -90,7 +90,7 @@ async def run_worker_loop(*, interval_seconds: float = 30.0) -> None:
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, stop_event.set)
 
-    _worker_logger.info("Started HackFusion background worker")
+    _worker_logger.info("Started TakrarSetu background worker")
     try:
         while not stop_event.is_set():
             try:
@@ -107,7 +107,7 @@ async def run_worker_loop(*, interval_seconds: float = 30.0) -> None:
             except TimeoutError:
                 continue
     finally:
-        _worker_logger.info("Stopping HackFusion background worker gracefully")
+        _worker_logger.info("Stopping TakrarSetu background worker gracefully")
         await container.aclose()
 
 

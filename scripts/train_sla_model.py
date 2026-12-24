@@ -72,7 +72,7 @@ def load_historical_cases_from_csv(csv_path: Path) -> list[HistoricalCaseRecord]
 
 def main() -> None:
     repo_root = Path(__file__).resolve().parents[1]
-    parser = argparse.ArgumentParser(description="Train and evaluate HackFusion Phase 7 SLA model.")
+    parser = argparse.ArgumentParser(description="Train and evaluate TakrarSetu Phase 7 SLA model.")
     parser.add_argument(
         "--csv",
         type=Path,

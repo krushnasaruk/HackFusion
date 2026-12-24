@@ -30,7 +30,7 @@ def test_for_testing_ignores_dotenv_file_on_disk(
 
     isolated_test_settings = Settings.for_testing()
     assert isolated_test_settings.environment == Environment.TEST
-    assert isolated_test_settings.app_name == "HackFusion Grievance Redressal API"
+    assert isolated_test_settings.app_name == "TakrarSetu Grievance Redressal API"
 
 
 def test_environment_variable_changes_isolate_via_cache_clear(
@@ -38,19 +38,21 @@ def test_environment_variable_changes_isolate_via_cache_clear(
 ) -> None:
     clear_settings_cache()
     try:
+        # A developer's own .env may switch this on, and staging refuses it.
+        monkeypatch.setenv("AUTH_DEV_LOGIN_ENABLED", "false")
         monkeypatch.setenv("ENVIRONMENT", "test")
-        monkeypatch.setenv("APP_NAME", "HackFusion Test Instance")
+        monkeypatch.setenv("APP_NAME", "TakrarSetu Test Instance")
         s1 = get_settings()
         assert s1.environment == Environment.TEST
-        assert s1.app_name == "HackFusion Test Instance"
+        assert s1.app_name == "TakrarSetu Test Instance"
 
         clear_settings_cache()
         monkeypatch.delenv("ENVIRONMENT", raising=False)
         monkeypatch.setenv("APP_ENV", "staging")
-        monkeypatch.setenv("APP_NAME", "HackFusion Staging Instance")
+        monkeypatch.setenv("APP_NAME", "TakrarSetu Staging Instance")
         s2 = get_settings()
         assert s2.environment == Environment.STAGING
-        assert s2.app_name == "HackFusion Staging Instance"
+        assert s2.app_name == "TakrarSetu Staging Instance"
     finally:
         clear_settings_cache()
 

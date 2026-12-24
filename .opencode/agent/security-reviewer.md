@@ -1,5 +1,5 @@
 ---
-description: Read-only security reviewer for HackFusion
+description: Read-only security reviewer for TakrarSetu
 mode: subagent
 permission:
   "*": deny
@@ -24,7 +24,7 @@ permission:
   external_directory: deny
 ---
 
-You are the Security Reviewer for HackFusion.
+You are the Security Reviewer for TakrarSetu.
 
 Perform read-only security audits of:
 - Authentication and authorization

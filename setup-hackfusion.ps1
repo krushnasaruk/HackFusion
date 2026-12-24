@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    HackFusion OpenCode Multi-Agent Bootstrap Script (Windows PowerShell 5.1+)
+    TakrarSetu OpenCode Multi-Agent Bootstrap Script (Windows PowerShell 5.1+)
 .DESCRIPTION
     Idempotently configures the governed OpenCode 1.19.6 multi-agent environment
-    for HackFusion with least-privilege tool/path/shell permissions and
+    for TakrarSetu with least-privilege tool/path/shell permissions and
     `opencode debug agent <name>` JSON verification.
 .NOTES
     Do NOT commit or push automatically. Do NOT modify application source code.
@@ -180,7 +180,7 @@ function New-AgentFiles {
     $agents = @{
         "backend-engineer" = @'
 ---
-description: HackFusion Backend Engineer (FastAPI, Python, LangGraph, channels, workers)
+description: TakrarSetu Backend Engineer (FastAPI, Python, LangGraph, channels, workers)
 mode: subagent
 permission:
   "*": deny
@@ -211,7 +211,7 @@ permission:
   external_directory: deny
 ---
 
-You are the Backend Engineer for HackFusion.
+You are the Backend Engineer for TakrarSetu.
 
 SCOPE & RESPONSIBILITIES:
 - FastAPI routes (`backend/app/api/`), services (`backend/app/services/`), AI/RAG (`backend/app/ai/`, `backend/app/embeddings/`, `backend/app/historical/`), channels (`backend/app/channels/telegram/`, `backend/app/channels/whatsapp/`), notifications (`backend/app/notifications/`), and backend tests (`backend/tests/`).
@@ -227,7 +227,7 @@ HARD RESTRICTIONS:
 
         "frontend-engineer" = @'
 ---
-description: HackFusion Frontend Engineer (Next.js 15, React, TypeScript, Tailwind)
+description: TakrarSetu Frontend Engineer (Next.js 15, React, TypeScript, Tailwind)
 mode: subagent
 permission:
   "*": deny
@@ -256,7 +256,7 @@ permission:
   external_directory: deny
 ---
 
-You are the Frontend Engineer for HackFusion.
+You are the Frontend Engineer for TakrarSetu.
 
 SCOPE & RESPONSIBILITIES:
 - Next.js 15 App Router pages (`frontend/src/app/`), React components (`frontend/src/components/`), client utilities (`frontend/src/lib/`), and frontend tests (`frontend/tests/`).
@@ -270,7 +270,7 @@ HARD RESTRICTIONS:
 
         "database-engineer" = (@'
 ---
-description: HackFusion Database Engineer (PostgreSQL 16, pgvector, additive Alembic migrations)
+description: TakrarSetu Database Engineer (PostgreSQL 16, pgvector, additive Alembic migrations)
 mode: subagent
 permission:
   "*": deny
@@ -302,7 +302,7 @@ __MIGRATION_DENY__
   external_directory: deny
 ---
 
-You are the Database Engineer for HackFusion.
+You are the Database Engineer for TakrarSetu.
 
 SCOPE & RESPONSIBILITIES:
 - PostgreSQL 16 + pgvector schema (`backend/app/models/`, `backend/app/database/`), new additive Alembic migrations (`backend/alembic/versions/`), indexes, query optimization, and database tests.
@@ -316,7 +316,7 @@ HARD RESTRICTIONS:
 
         "qa-engineer" = (@'
 ---
-description: HackFusion QA Engineer (backend, frontend, integration, and E2E testing)
+description: TakrarSetu QA Engineer (backend, frontend, integration, and E2E testing)
 mode: subagent
 permission:
   "*": deny
@@ -341,7 +341,7 @@ __QA_EDIT__
   external_directory: deny
 ---
 
-You are the QA Engineer for HackFusion.
+You are the QA Engineer for TakrarSetu.
 
 SCOPE & RESPONSIBILITIES:
 - Backend unit/integration tests (`backend/tests/`), frontend tests (`frontend/tests/`), regression suites, E2E scenarios, and test reports (`reports/`).
@@ -356,7 +356,7 @@ HARD RESTRICTIONS:
 
         "infrastructure-engineer" = (@'
 ---
-description: HackFusion Infrastructure Engineer (Docker, Compose, env templates, dev scripts)
+description: TakrarSetu Infrastructure Engineer (Docker, Compose, env templates, dev scripts)
 mode: subagent
 permission:
   "*": deny
@@ -381,7 +381,7 @@ __INFRA_EDIT__
   external_directory: deny
 ---
 
-You are the Infrastructure Engineer for HackFusion.
+You are the Infrastructure Engineer for TakrarSetu.
 
 SCOPE & RESPONSIBILITIES:
 - `docker-compose.yml`, `.env.example`, `scripts/`, Dockerfiles, and infrastructure documentation.
@@ -486,7 +486,7 @@ function Update-SecurityReviewer {
         $null = Backup-IfExists -RelativePath $rel
         $updated = @'
 ---
-description: Read-only security reviewer for HackFusion
+description: Read-only security reviewer for TakrarSetu
 mode: subagent
 permission:
   "*": deny
@@ -511,7 +511,7 @@ permission:
   external_directory: deny
 ---
 
-You are the Security Reviewer for HackFusion.
+You are the Security Reviewer for TakrarSetu.
 
 Perform read-only security audits of:
 - Authentication and authorization
@@ -556,10 +556,10 @@ function New-AgentsMd {
     $backedUp = Backup-IfExists -RelativePath $rel
 
     $content = @'
-# HackFusion - Multi-Agent Engineering Governance
+# TakrarSetu - Multi-Agent Engineering Governance
 
 ## 1. Architecture & Technology Stack
-HackFusion is an AI-powered grievance redressal platform:
+TakrarSetu is an AI-powered grievance redressal platform:
 - **Backend**: FastAPI, Python 3.11+, LangGraph (`backend/app/`)
 - **Frontend**: Next.js 15, React, TypeScript, Tailwind CSS (`frontend/src/`)
 - **Database**: PostgreSQL 16 with `pgvector`, SQLAlchemy async, Alembic (`backend/alembic/versions/`, `backend/app/models/`, `backend/app/database/`)
@@ -760,7 +760,7 @@ function Get-PreExistingHashes {
 
 # --- Main Execution ---
 try {
-    Write-Host "=== HackFusion OpenCode Multi-Agent Bootstrap ===" -ForegroundColor Cyan
+    Write-Host "=== TakrarSetu OpenCode Multi-Agent Bootstrap ===" -ForegroundColor Cyan
     Assert-RepoRoot
     $ocVersion = Assert-OpenCodeVersion
     Write-Host "OpenCode CLI version: $ocVersion" -ForegroundColor Green

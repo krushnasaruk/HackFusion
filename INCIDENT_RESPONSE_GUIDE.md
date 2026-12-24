@@ -1,4 +1,4 @@
-# HackFusion — Incident Response Guide
+# TakrarSetu — Incident Response Guide
 
 ## 1. Severity Classification & Immediate Containment Priorities
 
@@ -35,7 +35,7 @@
 
 1. Confirm symptom: `GET /health` returns `200`, while `GET /api/v1/health/ready` returns `503` with `{"code": "service_unavailable", "details": {"checks": {"database": {"status": "unhealthy"}}}}` (DSNs and credentials are never included in HTTP output).
 2. Inspect managed Postgres / Docker `postgres` container health, TLS certificate validity (`DATABASE_SSL_MODE`), and connection saturation (`DATABASE_POOL_SIZE` / `DATABASE_MAX_OVERFLOW`).
-3. Verify no long-running locks are blocking pool checkouts. Note: HackFusion `pg_advisory_xact_lock` locks automatically release on transaction commit/rollback/disconnect.
+3. Verify no long-running locks are blocking pool checkouts. Note: TakrarSetu `pg_advisory_xact_lock` locks automatically release on transaction commit/rollback/disconnect.
 4. If database host recovery fails, follow `BACKUP_AND_RESTORE_GUIDE.md` to restore onto a healthy PostgreSQL 16 + `pgvector` node.
 
 ---
